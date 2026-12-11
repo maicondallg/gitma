@@ -189,6 +189,7 @@ export type Operation =
   | 'rebaseSkip'
   | 'openBrowser'
   | 'restoreCommitFile'
+  | 'optimizeHistory'
   | 'gitCommand';
 export interface OperationResult { sessionId: string; requestId: number; message: string }
 

@@ -284,6 +284,10 @@ const filePreviewKey = (sessionId: string, context: Context, fileId: string) =>
     : context.kind === 'commit' ? previewKey(sessionId, context.oid, fileId)
     : `${sessionId}\0compare\0${context.baseOid}\0${context.targetOid}\0${fileId}`;
 function invalidateLocalPreviews(sessionId: string) {
+  const prefix = `${sessionId}\0local\0`;
+  for (const key of localPreviewCache.keys()) {
+    if (key.startsWith(prefix)) localPreviewCache.delete(key);
+  }
   localPreviewEpoch.set(sessionId, (localPreviewEpoch.get(sessionId) ?? 0) + 1);
 }
 function evictSessionCaches(sessionId: string) {
@@ -355,9 +359,9 @@ const NO_FILE_OPERATIONS = new Set<Operation>([
   'reset', 'revertCommit', 'createTag', 'deleteTag', 'pushTag',
   'rebase', 'rebaseContinue', 'rebaseAbort', 'rebaseSkip',
   'stageHunk', 'unstageHunk', 'discardHunk', 'ignorePath', 'openTerminal', 'openEditor', 'revealFile',
-  'openBrowser', 'restoreCommitFile', 'resolveConflict', 'gitCommand'
+  'openBrowser', 'restoreCommitFile', 'resolveConflict', 'optimizeHistory', 'gitCommand'
 ]);
-const NO_REFRESH_OPERATIONS = new Set<Operation>(['openTerminal', 'openEditor', 'revealFile', 'openBrowser']);
+const NO_REFRESH_OPERATIONS = new Set<Operation>(['openTerminal', 'openEditor', 'revealFile', 'openBrowser', 'optimizeHistory']);
 const MAX_COMMAND_LOGS = 10;
 function mergeRefresh(
   current: { reason: RefreshReason; event?: RepoChanged } | null,

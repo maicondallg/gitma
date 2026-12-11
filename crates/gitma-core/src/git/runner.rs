@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const MUTATION_TIMEOUT: Duration = Duration::from_secs(300);
-const MAX_STDOUT_CAPTURE: usize = 2 * 1024 * 1024 + 1;
+pub(super) const MAX_STDOUT_CAPTURE: usize = 2 * 1024 * 1024 + 1;
 const MAX_STDERR_CAPTURE: usize = 64 * 1024;
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 

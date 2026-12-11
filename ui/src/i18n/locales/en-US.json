@@ -442,6 +442,7 @@
     "rebaseContinue": "Continuing rebase",
     "rebaseAbort": "Aborting rebase",
     "rebaseSkip": "Skipping commit in rebase",
+    "optimizeHistory": "Optimizing history",
     "gitCommand": "Executing Git command"
   },
   "settings": {
@@ -485,6 +486,8 @@
     "pullMerge": "Merge commit (--no-ff)",
     "pullDefault": "Git Default (respects .gitconfig)",
     "mergeStrategy": "Default Merge Strategy",
+    "optimizeHistory": "Optimize history",
+    "optimizeHistoryHelp": "Update the commit-graph index for {repo} to speed up history queries. This may take a few minutes.",
     "mergeStrategyHelp": "Strategy applied when merging branches from the context menu.",
     "mergeDefault": "Fast-Forward if possible (Git default)",
     "mergeNoFf": "Always create merge commit (--no-ff)",

@@ -38,14 +38,4 @@ export async function initializeApplication() {
   } else {
     await useAppStore.getState().restoreSavedTabs();
   }
-
-  // Preload DiffPanel/Monaco chunk only AFTER initial workspace/tabs settle so cold start never competes with 2.4MB JS parse
-  if (typeof window !== 'undefined') {
-    const preload = () => { void import('./components/DiffPanel').catch(() => {}); };
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(preload, { timeout: 2500 });
-    } else {
-      setTimeout(preload, 600);
-    }
-  }
 }

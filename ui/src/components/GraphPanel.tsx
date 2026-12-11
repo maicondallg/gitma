@@ -1,3 +1,4 @@
+import { visibleGeometry, type RowGeometry } from './historyGeometry';
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import { VirtualHistoryList, type HistoryListHandle } from './VirtualHistoryList';
@@ -158,12 +159,17 @@ function UncommittedLane({ targetLane, laneCount }: { targetLane: number; laneCo
   );
 }
 
-interface RowGeometry {
-  upperLanes: number[];
-  passingLanes: number[];
-}
+const searchText = new WeakMap<GraphRow, string>();
 
-const EMPTY_GEOM: RowGeometry = { upperLanes: [], passingLanes: [] };
+function matchesCommit(row: GraphRow, query: string) {
+  let text = searchText.get(row);
+  if (text === undefined) {
+    const { subject, author, oid } = row.commit;
+    text = `${subject}\0${author}\0${oid}`.toLowerCase();
+    searchText.set(row, text);
+  }
+  return text.includes(query);
+}
 
 const GraphLanes = memo(function GraphLanes({
   row,
@@ -655,34 +661,10 @@ export const GraphPanel = memo(function GraphPanel() {
   const sessionId = useAppStore((state) => state.session?.sessionId);
   const rows = history?.rows ?? [];
 
-  const searchableRows = useMemo(
-    () =>
-      rows.map((row) => ({
-        row,
-        haystack: `${row.commit.subject}\0${row.commit.author}\0${row.commit.oid}`.toLowerCase(),
-      })),
-    [rows]
-  );
-
-  const oidToRow = useMemo(() => {
-    const map = new Map<string, GraphRow>();
-    for (let i = 0; i < rows.length; i++) {
-      map.set(rows[i].commit.oid, rows[i]);
-    }
-    return map;
-  }, [rows]);
-
   const filteredRows = useMemo(() => {
-    const q = deferredSearchFilter.trim().toLowerCase();
-    if (!q) return rows;
-    const matched: GraphRow[] = [];
-    for (let i = 0; i < searchableRows.length; i++) {
-      if (searchableRows[i].haystack.includes(q)) {
-        matched.push(searchableRows[i].row);
-      }
-    }
-    return matched;
-  }, [rows, searchableRows, deferredSearchFilter]);
+    const query = deferredSearchFilter.trim().toLowerCase();
+    return query ? rows.filter(row => matchesCommit(row, query)) : rows;
+  }, [rows, deferredSearchFilter]);
 
   const oidToFilteredIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -692,21 +674,11 @@ export const GraphPanel = memo(function GraphPanel() {
     return map;
   }, [filteredRows]);
 
-  const parsedRefsByOid = useMemo(() => {
-    const map = new Map<string, ParsedRef[]>();
-    for (let i = 0; i < rows.length; i++) {
-      const c = rows[i].commit;
-      if (c.refs.length > 0) {
-        map.set(c.oid, parseRefs(c.refs, currentBranch));
-      }
-    }
-    return map;
-  }, [rows, currentBranch]);
-
   const totalCount = filteredRows.length + 1; // 1 for Uncommitted Changes
 
-  // Deterministic graph geometry without dangling stubs ("pontas soltas")
-  const geometryList = useMemo<RowGeometry[]>(() => {
+  // Search results may skip rows, so only filtered views need a separate layout.
+  const geometryList = useMemo(() => {
+    if (filteredRows === rows) return null;
     const result: RowGeometry[] = [];
     const headLane = filteredRows[0]?.lane ?? 0;
     let currentIncoming = new Set<number>([headLane]);
@@ -746,7 +718,7 @@ export const GraphPanel = memo(function GraphPanel() {
     }
 
     return result;
-  }, [filteredRows]);
+  }, [filteredRows, rows]);
 
   const selectedOid = context.kind === 'commit' ? context.oid : null;
   const selectedIndex = useMemo(() => {
@@ -938,9 +910,9 @@ export const GraphPanel = memo(function GraphPanel() {
       const rowIndex = item.index - 1;
       const row = filteredRows[rowIndex];
       if (!row) return null;
-      const geom = geometryList[rowIndex] ?? EMPTY_GEOM;
+      const geom = geometryList?.[rowIndex] ?? visibleGeometry(row, filteredRows[rowIndex - 1]);
       const commit = row.commit;
-      const parsedRefs = commit.refs.length > 0 ? (parsedRefsByOid.get(commit.oid) ?? EMPTY_PARSED_REFS) : EMPTY_PARSED_REFS;
+      const parsedRefs = commit.refs.length > 0 ? parseRefs(commit.refs, currentBranch) : EMPTY_PARSED_REFS;
       const curCtx = contextRef.current;
       const isSelected =
         isRowSelected ||
@@ -1197,7 +1169,7 @@ export const GraphPanel = memo(function GraphPanel() {
       history?.laneCount,
       filteredRows,
       geometryList,
-      parsedRefsByOid,
+      currentBranch,
       EMPTY_PARSED_REFS,
       isLightTheme,
       compareBaseOid,
@@ -1544,7 +1516,7 @@ export const GraphPanel = memo(function GraphPanel() {
           }}
           onRevertCommit={(commitOid) => {
             setRefPopover(null);
-            const commitRow = oidToRow.get(commitOid);
+            const commitRow = rows.find(row => row.commit.oid === commitOid);
             const subj = commitRow?.commit.subject ?? commitOid.slice(0, 7);
             if (
               window.confirm(
@@ -1583,7 +1555,7 @@ export const GraphPanel = memo(function GraphPanel() {
           }}
           onResetHead={(commitOid) => {
             setRefPopover(null);
-            const commitRow = oidToRow.get(commitOid);
+            const commitRow = rows.find(row => row.commit.oid === commitOid);
             setResetModal({
               isOpen: true,
               commitOid,

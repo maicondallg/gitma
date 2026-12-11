@@ -92,7 +92,7 @@ test.describe('fluxos do workspace', () => {
 
   test('local: seleciona arquivo, preserva mensagem ao atualizar e alterna stage', async ({ page }) => {
     await page.goto('/?fixture=local')
-    await expect(page.getByRole('heading', { name: 'Alterações locais' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Alterações locais' })).toBeVisible()
     const file = page.getByRole('button', { name: /schema\.prisma/i })
     await file.click()
     await expect(page.locator('.monaco-host')).toBeVisible()
@@ -106,7 +106,7 @@ test.describe('fluxos do workspace', () => {
     await expect(page.locator('.monaco-editor .view-lines').first()).toContainText('refreshRepository')
     const checkbox = page.getByRole('checkbox', { name: /schema\.prisma/i })
     await checkbox.check()
-    await expect(page.getByText('Em stage').locator('..').getByText('3', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('Em stage (3)', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Criar commit/i }).click()
     await expect(page.locator('#commit-message')).toHaveValue('')
     await page.screenshot({ path: 'target/visual/workflow-local.png', fullPage: true })
@@ -118,7 +118,7 @@ test.describe('fluxos do workspace', () => {
     const commitRow = page.locator('button.lists-graph-row').filter({ hasText: 'Refine repository workspace' })
     await expect(commitRow).toBeVisible()
     await commitRow.click()
-    await expect(page.getByRole('heading', { name: 'Arquivos do commit' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Arquivos do commit' })).toBeVisible()
     await page.getByRole('button', { name: /app\.ts/i }).click()
     await expect(page.locator('.monaco-host')).toBeVisible()
     await expect(page.locator('.monaco-editor .view-lines').first()).toContainText('refreshRepository')

@@ -59,6 +59,7 @@ Construído com um motor de backend em **Rust** e encapsulado nativamente pelo *
 - **Reverter Commit & Cherry-Pick**: Crie commits inversos seguros sem reescrever histórico ou aplique commits avulsos de outras branches.
 - **Push Seguro (`--force-with-lease`)**: Opção de envio forçado protegido acessível pelo botão direito no botão Push.
 - **Integração com Ferramentas Externas**: Abra o terminal do sistema, VS Code ou explorador de arquivos diretamente das abas e arquivos.
+- **Otimizar histórico** em Configurações → Git & Geral atualiza o índice do repositório ativo com `git commit-graph write --reachable`. Essa ação opcional pode acelerar consultas em repositórios grandes e preserva os commits e os arquivos de trabalho.
 - **Busca em Tempo Real no Histórico (`Ctrl+F`)**: Filtre milhares de commits por mensagem, autor ou hash de forma instantânea.
 
 ### 🔒 100% Offline e Privado

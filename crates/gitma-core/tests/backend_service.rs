@@ -698,3 +698,62 @@ fn stash_with_untracked_files_lists_and_previews_all_files() {
 
     backend.close(&session.session_id).unwrap();
 }
+
+#[test]
+fn optimize_history_writes_a_valid_graph_without_changing_history_or_worktree() {
+    let dir = repo();
+    commit(dir.path(), "file", "committed", "first");
+    std::fs::write(dir.path().join("file"), "edited").unwrap();
+    let backend = Backend::new();
+    let session = backend.open(dir.path(), |_| {}).unwrap();
+    let before = backend.snapshot(&session.session_id, 1).unwrap();
+    backend
+        .apply_operation(&session.session_id, 2, Operation::OptimizeHistory, &[], "")
+        .unwrap();
+    assert!(dir.path().join(".git/objects/info/commit-graph").exists());
+    git(dir.path(), &["commit-graph", "verify"]);
+    let after = backend.snapshot(&session.session_id, 3).unwrap();
+    assert_eq!(before.history_key, after.history_key);
+    assert_eq!(before.revision, after.revision);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("file")).unwrap(),
+        "edited"
+    );
+}
+
+#[test]
+fn cached_history_crosses_batches_and_resets_after_a_new_commit() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let dir = repo();
+    let mut import = Command::new("git")
+        .current_dir(dir.path())
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = import.stdin.take().unwrap();
+    for i in 0..1020 {
+        writeln!(input, "commit refs/heads/sample\ncommitter Test <test@example.invalid> {} +0000\ndata 4\ntest\n", 1600000000 + i).unwrap();
+    }
+    drop(input);
+    assert!(import.wait().unwrap().success());
+    git(dir.path(), &["symbolic-ref", "HEAD", "refs/heads/sample"]);
+    let backend = Backend::new();
+    let session = backend.open(dir.path(), |_| {}).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for page in 0..6 {
+        let history = backend.history(&session.session_id, 1, page, None).unwrap();
+        assert_eq!(history.has_more, page < 5);
+        assert_eq!(history.rows.len(), if page == 5 { 20 } else { 200 });
+        for row in history.rows {
+            assert_eq!(row.row, seen.len());
+            assert!(seen.insert(row.commit.oid));
+        }
+    }
+    commit(dir.path(), "added", "new", "after pagination");
+    let updated = backend.history(&session.session_id, 2, 0, None).unwrap();
+    assert_eq!(updated.rows[0].commit.subject, "after pagination");
+    assert!(!seen.contains(&updated.rows[0].commit.oid));
+}

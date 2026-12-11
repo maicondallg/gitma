@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Optimize history** in Git settings builds a commit-graph index for the active repository on request.
 - **Remote Management Modal (`RemotesModal`)**:
   - View all configured remotes with dedicated fetch and push URLs.
   - Add new remotes, inline-edit remote URLs, and delete remotes with confirmation.
@@ -44,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Right-click on files in tree or flat view to stage, unstage, discard, ignore in `.gitignore` (file, extension, folder), copy relative/absolute path, open in external editor, reveal in system file manager, or inspect file history.
 - **External Tool & Repository Integrations**:
   - Tab context menu and file menu shortcuts to Open Terminal, Open VS Code / External Editor, and Reveal in File Manager.
+
+### Changed
+- History reads now buffer later pages and reuse the backend lane data for visible rows. Search text and Monaco load on demand.
+- Commit and file tree caches evict the least recently used entries and limit the total number of cached files.
+
+### Fixed
+- Stash internals no longer cause duplicate commits or premature end of history when paging. Dropping an older stash also invalidates the history cache.
+- File registry cleanup preserves IDs used by cached commit file lists.
 
 ---
 

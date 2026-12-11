@@ -59,6 +59,7 @@ Engineered with a **Rust** backend engine and a **Tauri v2** native shell, Gitma
 - **Git Revert & Cherry-Pick**: Revert historic commits safely or cherry-pick individual commits with a single click.
 - **Safe Push (`--force-with-lease`)**: Right-click the Push action to perform safe lease-checked force pushes.
 - **External Tool Integrations**: Open terminal, external editor (VS Code), or system file manager directly from tabs and files.
+- **Optimize history** in Settings → Git & General updates the active repository’s commit-graph index with `git commit-graph write --reachable`. This optional action can speed up history queries in large repositories. It leaves commits and working files unchanged.
 - **Instant History Search (`Ctrl+F`)**: Filter through thousands of commits by message, author, or hash in real time.
 
 ### 🔒 100% Offline & Private

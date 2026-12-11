@@ -3,6 +3,7 @@
 //! Paths stay as `PathBuf`s until they are rendered for the UI.  The UI only
 //! receives opaque file IDs, so display text can never be used as a path.
 
+use crate::cache::Cache;
 use crate::domain::{
     BlameLine, ChangedFile, CommitDetails, DiffHunk, FileArea, FileHistoryEntry, FileStatus,
     GitError, GitResult, GitService, InProgressKind, ReflogEntry, RemoteEntry, RepoFileEntry,
@@ -291,6 +292,7 @@ pub enum Operation {
     MergeSquash,
     OpenBrowser,
     RestoreCommitFile,
+    OptimizeHistory,
     GitCommand,
 }
 
@@ -310,7 +312,7 @@ struct SessionState {
     revision: AtomicU64,
     snapshot: Mutex<SnapshotFingerprint>,
     history: Mutex<HistoryCache>,
-    commit_cache: Mutex<HashMap<String, CommitFiles>>,
+    commit_cache: Mutex<Cache<CommitFiles>>,
     repo_tree_cache: Mutex<RepoTreeCache>,
     /// Reads can overlap, mutations get exclusive ownership of Git state.
     coordinator: RwLock<()>,
@@ -319,6 +321,7 @@ struct SessionState {
 
 #[derive(Default)]
 struct FileRegistry {
+    retained: usize,
     next: u64,
     ids: HashMap<FileKey, String>,
     entries: HashMap<String, NativeFile>,
@@ -332,15 +335,24 @@ struct SnapshotFingerprint {
 struct HistoryCache {
     key: String,
     layouts: Vec<GraphLayout>,
-    lanes: Vec<LaneState>,
+    lanes: LaneState,
+    cursor: crate::git::history::HistoryCursor,
     first_parent_by_oid: HashMap<String, Option<String>>,
     stash_oids: HashSet<String>,
     exhausted: bool,
 }
-#[derive(Default)]
 struct RepoTreeCache {
     worktree: Option<(u64, Vec<RepoFileEntry>)>,
-    commits: HashMap<String, Vec<RepoFileEntry>>,
+    commits: Cache<Vec<RepoFileEntry>>,
+}
+
+impl Default for RepoTreeCache {
+    fn default() -> Self {
+        Self {
+            worktree: None,
+            commits: Cache::new(64, 100_000),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct FileKey {
@@ -398,7 +410,7 @@ impl Backend {
             revision: AtomicU64::new(0),
             snapshot: Mutex::new(SnapshotFingerprint::default()),
             history: Mutex::new(HistoryCache::default()),
-            commit_cache: Mutex::new(HashMap::new()),
+            commit_cache: Mutex::new(Cache::new(500, 20_000)),
             repo_tree_cache: Mutex::new(RepoTreeCache::default()),
             coordinator: RwLock::new(()),
             watcher: Mutex::new(None),
@@ -558,7 +570,7 @@ impl Backend {
         let state = self.session(session_id)?;
         let _read = state.coordinator.read().expect("coordinator lock poisoned");
         {
-            let cache = state
+            let mut cache = state
                 .commit_cache
                 .lock()
                 .expect("commit_cache lock poisoned");
@@ -611,10 +623,7 @@ impl Backend {
                 .commit_cache
                 .lock()
                 .expect("commit_cache lock poisoned");
-            if cache.len() > 500 {
-                cache.clear();
-            }
-            cache.insert(oid.into(), result.clone());
+            cache.insert(oid.into(), result.clone(), result.files.len());
         }
         Ok(result)
     }
@@ -843,7 +852,7 @@ impl Backend {
         if let Some(oid) = commit_oid {
             validate_oid(oid)?;
             {
-                let cache = state
+                let mut cache = state
                     .repo_tree_cache
                     .lock()
                     .expect("repo_tree_cache lock poisoned");
@@ -870,10 +879,9 @@ impl Backend {
                     .repo_tree_cache
                     .lock()
                     .expect("repo_tree_cache lock poisoned");
-                if cache.commits.len() >= 64 {
-                    cache.commits.clear();
-                }
-                cache.commits.insert(oid.to_owned(), files.clone());
+                cache
+                    .commits
+                    .insert(oid.to_owned(), files.clone(), files.len());
             }
             return Ok(RepoTreeResult {
                 session_id: state.id.clone(),
@@ -1558,6 +1566,13 @@ impl Backend {
                 reject_files(file_ids)?;
                 state.repo.cherry_pick_continue()?;
             }
+            Operation::OptimizeHistory => {
+                reject_files(file_ids)?;
+                crate::git::runner::mutate(
+                    &state.repo.context().root,
+                    &["commit-graph", "write", "--reachable"],
+                )?;
+            }
             Operation::GitCommand => {
                 reject_files(file_ids)?;
                 let trimmed = message.trim();
@@ -1573,6 +1588,7 @@ impl Backend {
                 | Operation::OpenEditor
                 | Operation::RevealFile
                 | Operation::OpenBrowser
+                | Operation::OptimizeHistory
         ) {
             state
                 .repo_tree_cache
@@ -1634,6 +1650,7 @@ impl Backend {
             Operation::RestoreCommitFile => {
                 "Arquivo restaurado com sucesso para a pasta de trabalho"
             }
+            Operation::OptimizeHistory => "Índice do histórico atualizado",
             Operation::GitCommand => custom_output
                 .as_deref()
                 .unwrap_or("Comando executado com sucesso"),
@@ -1732,13 +1749,21 @@ fn register_files(
     files: Vec<ChangedFile>,
 ) -> Vec<FileEntry> {
     let mut registry = state.files.lock().expect("file registry lock poisoned");
-    if registry.entries.len() > 2000 {
-        registry
-            .entries
-            .retain(|_, entry| entry.context == NativeContext::Local);
-        registry
-            .ids
-            .retain(|key, _| key.context == NativeContext::Local);
+    if registry.entries.len() > registry.retained + 2000 {
+        // Cached file lists contain opaque IDs. Evicting their backing paths
+        // would make opening a diff fail on the next cache hit.
+        let cache = state
+            .commit_cache
+            .lock()
+            .expect("commit_cache lock poisoned");
+        let keep = |context: &NativeContext| match context {
+            NativeContext::Local => true,
+            NativeContext::Commit(oid) => cache.contains(oid),
+            NativeContext::Compare(..) => false,
+        };
+        registry.entries.retain(|_, entry| keep(&entry.context));
+        registry.ids.retain(|key, _| keep(&key.context));
+        registry.retained = registry.entries.len();
     }
     files
         .into_iter()
@@ -2019,17 +2044,14 @@ fn cached_history_page(
     if cache.key != composite_key {
         *cache = HistoryCache {
             key: composite_key,
-            lanes: vec![LaneState::default()],
             ..HistoryCache::default()
         };
     }
     while cache.layouts.len() <= page && !cache.exhausted {
-        let current = cache.layouts.len();
-        let source = state
-            .repo
-            .history_scoped(current, HISTORY_PAGE_SIZE, all_branches)?;
-        let incoming = cache.lanes.last().cloned().unwrap_or_default();
-        let (layout, next_lanes) = layout_page(&source, &incoming);
+        let source = cache
+            .cursor
+            .next(&state.repo, HISTORY_PAGE_SIZE, all_branches)?;
+        let (layout, next_lanes) = layout_page(&source, &cache.lanes);
         for row in &layout.rows {
             cache
                 .first_parent_by_oid
@@ -2040,7 +2062,7 @@ fn cached_history_page(
         }
         cache.exhausted = !layout.has_more;
         cache.layouts.push(layout);
-        cache.lanes.push(next_lanes);
+        cache.lanes = next_lanes;
     }
     Ok(cache.layouts.get(page).cloned().unwrap_or_default())
 }
@@ -2339,6 +2361,9 @@ fn metadata_path_scope(state: &SessionState, path: &Path) -> Option<&'static str
         return None;
     }
     let relative = path.strip_prefix(&state.git_dir).ok()?;
+    if relative == Path::new("logs/refs/stash") {
+        return Some("history");
+    }
     if relative.starts_with("objects") || relative.starts_with("logs") {
         return None;
     }
@@ -2373,7 +2398,7 @@ mod tests {
             revision: AtomicU64::new(0),
             snapshot: Mutex::new(SnapshotFingerprint::default()),
             history: Mutex::new(HistoryCache::default()),
-            commit_cache: Mutex::new(HashMap::new()),
+            commit_cache: Mutex::new(Cache::new(500, 20_000)),
             repo_tree_cache: Mutex::new(RepoTreeCache::default()),
             coordinator: RwLock::new(()),
             watcher: Mutex::new(None),

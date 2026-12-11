@@ -85,6 +85,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const openTerminal = useAppStore((s) => s.openTerminal);
   const preferredEditor = useAppStore((s) => s.preferredEditor);
   const setPreferredEditor = useAppStore((s) => s.setPreferredEditor);
+  const operation = useAppStore((s) => s.operation);
   const runOperation = useAppStore((s) => s.runOperation);
   const session = useAppStore((s) => s.session);
   const pullStrategy = useAppStore((s) => s.pullStrategy);
@@ -542,6 +543,18 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     {t('settings.mergeStrategyHelp')}
                   </small>
                 </div>
+
+                {session && (
+                  <div className="form-group settings-form-group">
+                    <button type="button" className="btn btn-secondary" disabled={!!operation}
+                      onClick={() => { onClose(); void runOperation('optimizeHistory'); }}>
+                      {t('settings.optimizeHistory')}
+                    </button>
+                    <small className="form-help-text">
+                      {t('settings.optimizeHistoryHelp', { repo: session.name })}
+                    </small>
+                  </div>
+                )}
               </div>
             )}
 

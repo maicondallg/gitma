@@ -83,3 +83,18 @@ test('fast scroll has text prepared ahead of the viewport in both directions', a
   }
   await expect.poll(() => page.locator('.lists-graph-row').count()).toBeLessThan(200);
 });
+
+test('a clean repository can optimize history without loading the diff editor', async ({ page }) => {
+  const editorRequests: string[] = [];
+  page.on('request', request => {
+    if (/\/(monaco-editor|monaco\.ts|DiffPanel\.tsx)/.test(request.url())) editorRequests.push(request.url());
+  });
+  await page.goto('/?fixture=clean');
+  await expect(page.locator('.lists-graph-row').first()).toBeVisible();
+  await page.locator('footer').getByRole('button', { name: 'Configurações', exact: true }).click();
+  await page.getByRole('button', { name: 'Git & Geral' }).click();
+  await expect(page.getByText(/índice commit-graph de Gitma/)).toBeVisible();
+  await page.getByRole('button', { name: 'Otimizar histórico' }).click();
+  await expect(page.getByText('Operação concluída na demonstração.')).toBeVisible();
+  expect(editorRequests).toEqual([]);
+});

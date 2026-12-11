@@ -225,58 +225,19 @@ impl GitRepository {
         page_size: usize,
         all_branches: bool,
     ) -> GitResult<HistoryPage> {
-        let n = page_size.saturating_add(16).to_string();
-        let skip = page_no.saturating_mul(page_size).to_string();
-        let head_exists = self.head_commit_exists_fast();
-        let stash_out = if self.has_stash_ref() {
-            runner::read(&self.context.root, &["stash", "list", "--format=%H%x00%gd"]).ok()
+        let mut cursor = history::HistoryCursor::default();
+        if !self.has_stash_ref() {
+            cursor.raw_offset = page_no.saturating_mul(page_size);
         } else {
-            None
-        };
-        let mut stash_map = std::collections::HashMap::new();
-        let mut stash_refs = Vec::new();
-        if let Some(out) = stash_out {
-            let s = String::from_utf8_lossy(&out);
-            for line in s.lines() {
-                let parts: Vec<&str> = line.split('\0').collect();
-                if parts.len() == 2 {
-                    let oid = parts[0].trim().to_string();
-                    let sref = parts[1].trim().to_string();
-                    if !oid.is_empty() && !sref.is_empty() {
-                        stash_refs.push(sref.clone());
-                        stash_map.insert(oid, sref);
-                    }
+            // Random access must count visible commits. The desktop backend
+            // retains its cursor across requests, so it never replays pages.
+            for _ in 0..page_no {
+                if !cursor.next(self, page_size, all_branches)?.has_more {
+                    return Ok(history::page(Vec::new(), page_size));
                 }
             }
         }
-
-        let mut args = vec!["log"];
-        if all_branches {
-            args.push("--all");
-        } else if head_exists {
-            args.push("HEAD");
-        }
-        for sref in &stash_refs {
-            args.push(sref.as_str());
-        }
-        args.extend_from_slice(&[
-            "--date-order",
-            "-z",
-            "--pretty=tformat:%H%x00%P%x00%an%x00%at%x00%s%x00%D",
-            "--max-count",
-            &n,
-            "--skip",
-            &skip,
-        ]);
-        // A detached commit may no longer be pointed to by a ref. Include
-        // HEAD explicitly, but avoid naming it in an unborn repository.
-        if all_branches && head_exists {
-            args.insert(2, "HEAD");
-        }
-        Ok(history::page(
-            history::parse_log_with_stashes(&runner::read(&self.context.root, &args)?, &stash_map)?,
-            page_size,
-        ))
+        cursor.next(self, page_size, all_branches)
     }
     pub fn diff_local(&self, path: Option<&Path>, staged: bool) -> GitResult<FileDiff> {
         self.diff_local_paths(path, staged)
@@ -598,6 +559,13 @@ impl GitRepository {
         use sha2::{Digest, Sha256};
         let mut data = runner::read(&self.context.root, &["show-ref", "--head", "--dereference"])
             .unwrap_or_default();
+        // Dropping an older stash changes its reflog without moving refs/stash.
+        if self.has_stash_ref() {
+            data.extend(runner::read(
+                &self.context.root,
+                &["stash", "list", "--format=%H"],
+            )?);
+        }
         if let Some(sym_ref) = self.read_head_symbolic_ref() {
             data.extend(sym_ref.as_bytes());
             data.push(b'\n');

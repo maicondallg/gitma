@@ -1243,3 +1243,28 @@ fn restore_file_from_commit_works() {
     let restored_content = std::fs::read_to_string(dir.path().join("file.txt")).unwrap();
     assert_eq!(restored_content, "version 1\n");
 }
+
+#[test]
+fn history_pages_count_visible_commits_even_with_many_stashes() {
+    let local = repository();
+    commit_file(local.path(), "file.txt", "base\n", "initial");
+    let repo = GitRepository::open(local.path()).unwrap();
+    for i in 0..20 {
+        std::fs::write(local.path().join("file.txt"), format!("edit {i}")).unwrap();
+        std::fs::write(local.path().join("extra"), format!("new {i}")).unwrap();
+        repo.stash_push(Some(&format!("save {i}")), true).unwrap();
+    }
+    let full = repo.history(0, 100).unwrap();
+    assert_eq!(full.commits.len(), 21);
+    for all in [true, false] {
+        for (index, expected) in full.commits.chunks(7).enumerate() {
+            let page = repo.history_scoped(index, 7, all).unwrap();
+            assert_eq!(page.has_more, index < 2);
+            assert_eq!(page.commits, expected);
+        }
+        assert!(repo.history_scoped(3, 7, all).unwrap().commits.is_empty());
+    }
+    let key = repo.history_key().unwrap();
+    repo.stash_drop(Some("stash@{3}")).unwrap();
+    assert_ne!(repo.history_key().unwrap(), key);
+}
