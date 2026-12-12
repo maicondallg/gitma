@@ -97,6 +97,9 @@
     "openInBrowserTitle": "Abrir repositorio en el navegador ({{branch}})"
   },
   "tabs": {
+    "allTabs": "Todas las pestañas",
+    "findTab": "Buscar por nombre, rama o ruta",
+    "noMatchingTabs": "No se encontraron pestañas",
     "home": "Inicio",
     "newTab": "Abrir repositorio en nueva pestaña (Ctrl+N / Ctrl+O)",
     "close": "Cerrar pestaña",

@@ -12,6 +12,7 @@ import {
   GitBranch,
   Globe,
   History,
+  List,
   Home,
   Loader2,
   Palette,
@@ -114,6 +115,9 @@ export const TabBar = memo(function TabBar() {
   const lastTabClickRef = useRef<{ id: string; time: number; x: number; y: number } | null>(null);
 
   const tabListRef = useRef<HTMLDivElement>(null);
+  const tabPickerRef = useRef<HTMLDialogElement>(null);
+  const [tabQuery, setTabQuery] = useState<string | null>(null);
+
   const [slidingIndex, setSlidingIndex] = useState<number | null>(null);
   const dragRef = useRef<{
     active: boolean;
@@ -141,6 +145,36 @@ export const TabBar = memo(function TabBar() {
   } | null>(null);
 
   const [collapsedColors, setCollapsedColors] = useState<Set<string>>(() => loadSavedCollapsedColors());
+
+  useLayoutEffect(() => {
+    tabListRef.current?.querySelector('.tab-project.active, .tab-group-chip.active')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId, tabs.length, collapsedColors]);
+
+  const tabLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    const byName = new Map<string, TabItem[]>();
+    for (const tab of tabs) {
+      const namesakes = byName.get(tab.name) ?? [];
+      namesakes.push(tab);
+      byName.set(tab.name, namesakes);
+    }
+    for (const namesakes of byName.values()) {
+      if (namesakes.length < 2) continue;
+      const paths = namesakes.map(tab => tab.path.replaceAll('\\', '/').split('/').filter(Boolean));
+      namesakes.forEach((tab, index) => {
+        const parts = paths[index];
+        let depth = 2;
+        while (depth < parts.length && paths.some((other, i) =>
+          i !== index && other.slice(-depth).join('/') === parts.slice(-depth).join('/'))) {
+          depth++;
+        }
+        const pathLabel = parts.slice(-depth).join('/');
+        labels.set(tab.id, parts.at(-1) === tab.name ? pathLabel : `${tab.name} · ${pathLabel}`);
+      });
+    }
+    return labels;
+  }, [tabs]);
 
   const toggleColorCollapse = (color: string) => {
     const key = color.toLowerCase();
@@ -478,6 +512,15 @@ export const TabBar = memo(function TabBar() {
     });
     return result;
   }, [tabs]);
+
+  const query = tabQuery?.trim().toLowerCase() ?? '';
+  const pickerGroups = tabQuery === null ? [] : groups.map(group => ({
+    ...group,
+    tabs: group.tabs.filter(({ tab }) => {
+      const branch = tab.id === activeTabId ? activeBranch : tab.snapshot?.branch;
+      return !query || [tab.name, tab.path, branch].some(value => value?.toLowerCase().includes(query));
+    }),
+  })).filter(group => group.tabs.length > 0);
 
   return (
     <nav className="tab-bar" aria-label="Abas de projetos">
@@ -887,9 +930,9 @@ export const TabBar = memo(function TabBar() {
                           setEditingTabId(tab.id);
                           setEditingTabName(tab.name);
                         }}
-                        title={t('tabs.doubleClickToRename')}
+                        title={`${tab.name} · ${t('tabs.doubleClickToRename')}`}
                       >
-                        {tab.name}
+                        {tabLabels.get(tab.id) ?? tab.name}
                       </span>
                     )}
 
@@ -942,6 +985,74 @@ export const TabBar = memo(function TabBar() {
           <Plus size={14} />
         </button>
       </div>
+
+      {tabs.length > 0 && (
+        <button
+          type="button"
+          className="tab-bar-action-btn tab-picker-trigger"
+          title={t('tabs.allTabs')}
+          aria-label={t('tabs.allTabs')}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setTabQuery('');
+            tabPickerRef.current?.showModal();
+          }}
+        >
+          <List size={16} />
+        </button>
+      )}
+
+      <dialog
+        className="tab-picker"
+        ref={tabPickerRef}
+        onClose={() => setTabQuery(null)}
+        aria-label={t('tabs.allTabs')}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) tabPickerRef.current?.close();
+        }}
+      >
+        <div className="tab-picker-content">
+          <input
+            autoFocus
+            type="search"
+            className="modal-input"
+            aria-label={t('tabs.findTab')}
+            placeholder={t('tabs.findTab')}
+            value={tabQuery ?? ''}
+            onChange={event => setTabQuery(event.target.value)}
+          />
+          <div className="tab-picker-results">
+            {pickerGroups.length === 0 && <p>{t('tabs.noMatchingTabs')}</p>}
+            {pickerGroups.map(group => (
+              <div key={group.key}>
+                {group.color && <p>{getGroupLabel(group.color, groupNames, t)}</p>}
+                {group.tabs.map(({ tab }) => {
+                  const isActive = tab.id === activeTabId;
+                  const branch = isActive ? activeBranch : tab.snapshot?.branch;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-current={isActive ? 'true' : undefined}
+                      onClick={() => {
+                        tabPickerRef.current?.close();
+                        if (isActive && tab.color && collapsedColors.has(tab.color.toLowerCase())) {
+                          toggleColorCollapse(tab.color);
+                        }
+                        void switchTab(tab.id);
+                      }}
+                    >
+                      <strong>{tabLabels.get(tab.id) ?? tab.name}</strong>
+                      {branch && <span className="tab-picker-branch">{branch}</span>}
+                      <small>{tab.path}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </dialog>
 
       <div className="tab-bar-right-actions">
         {activeTabId !== 'home' && (

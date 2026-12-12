@@ -83,14 +83,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   overflow-y: hidden;
   flex: 1;
   min-width: 0;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  height: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
   contain: layout;
-}
-.tab-list::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
 }
 .tab-item {
   height: 31px;
@@ -142,6 +138,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
   z-index: 10;
   cursor: grabbing;
+}
+.tab-project {
+  flex-shrink: 0;
+  min-width: 190px;
+}
+.tab-project .tab-title {
+  min-width: min(80px, 100%);
 }
 .tab-home {
   max-width: 90px;
@@ -2292,6 +2295,58 @@ select.modal-input option {
 .tab-bar-action-btn:hover {
   background: var(--raised);
   color: var(--text);
+}
+
+.tab-picker-trigger {
+  flex-shrink: 0;
+}
+.tab-picker {
+  position: fixed;
+  inset: 42px 8px auto auto;
+  margin: 0;
+  width: min(440px, calc(100vw - 16px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px #0006;
+}
+.tab-picker-content {
+  padding: 8px;
+}
+.tab-picker-results {
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.tab-picker-results p {
+  margin: 8px 6px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tab-picker-results button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tab-picker-results button:hover,
+.tab-picker-results button[aria-current] {
+  background: var(--raised);
+}
+.tab-picker-results small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.tab-picker-branch {
+  color: var(--accent);
+  font-size: 11px;
 }
 
 /* Settings Modal Layout */
