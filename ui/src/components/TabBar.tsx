@@ -151,6 +151,21 @@ export const TabBar = memo(function TabBar() {
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [activeTabId, tabs.length, collapsedColors]);
 
+  useEffect(() => {
+    const list = tabListRef.current;
+    if (!list) return;
+    const scrollTabs = (event: WheelEvent) => {
+      // Trackpads and Shift+wheel already scroll horizontally.
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+      if (list.scrollWidth <= list.clientWidth) return;
+      const step = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? list.clientWidth : 1;
+      list.scrollLeft += event.deltaY * step;
+      event.preventDefault();
+    };
+    list.addEventListener('wheel', scrollTabs, { passive: false });
+    return () => list.removeEventListener('wheel', scrollTabs);
+  }, []);
+
   const tabLabels = useMemo(() => {
     const labels = new Map<string, string>();
     const byName = new Map<string, TabItem[]>();
