@@ -8,6 +8,7 @@ const { virtualizer, position } = vi.hoisted(() => {
   return {
     position,
     virtualizer: {
+      measure: vi.fn(),
       scrollToIndex: vi.fn(),
       getTotalSize: () => 2800,
       getVirtualItems: () => [position.last - 1, position.last].map((index) => ({ index, start: index * 28, key: index, size: 28, end: (index + 1) * 28, lane: 0 })),

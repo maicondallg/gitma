@@ -52,7 +52,7 @@ export function TerminalButton() {
       title={tooltip}
       aria-label={t('terminal.openTerminal')}
     >
-      <Terminal size={14} />
+      <Terminal size={16} />
       <span>{t('terminal.title')}</span>
     </button>
   );

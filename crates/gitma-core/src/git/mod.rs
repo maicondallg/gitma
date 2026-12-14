@@ -112,6 +112,7 @@ impl GitRepository {
             &[
                 "status",
                 "--porcelain=v2",
+                "--show-stash",
                 "--branch",
                 "--untracked-files=all",
                 "-z",
@@ -210,6 +211,7 @@ impl GitRepository {
             upstream: parsed.upstream,
             ahead: parsed.ahead,
             behind: parsed.behind,
+            stash_count: parsed.stash_count,
             staged,
             unstaged,
             conflicted,
@@ -800,6 +802,48 @@ impl GitRepository {
     }
     pub fn push_force_with_lease(&self) -> GitResult<()> {
         operations::push_force_with_lease(&self.context.root)
+    }
+    pub fn branch_refs(&self) -> GitResult<BranchRefs> {
+        let output = runner::read(
+            &self.context.root,
+            &[
+                "for-each-ref",
+                "--sort=refname",
+                "--format=%(refname)%09%(symref)%09%(upstream)",
+                "refs/heads/",
+                "refs/remotes/",
+            ],
+        )?;
+        // Compare configured upstreams with the same ref snapshot. This doesn't
+        // walk commits or treat branches that were never published as gone.
+        let text = String::from_utf8_lossy(&output);
+        let mut branches = BranchRefs::default();
+        let mut remotes = std::collections::HashSet::new();
+        for line in text.lines() {
+            let Some((name, rest)) = line.split_once('\t') else {
+                continue;
+            };
+            let Some((symbolic, upstream)) = rest.split_once('\t') else {
+                continue;
+            };
+            if let Some(remote) = name.strip_prefix("refs/remotes/") {
+                remotes.insert(remote);
+            }
+            if !symbolic.is_empty() {
+                continue;
+            }
+            branches.refs.push(name.to_owned());
+            if let (Some(local), Some(remote)) = (
+                name.strip_prefix("refs/heads/"),
+                upstream.strip_prefix("refs/remotes/"),
+            ) {
+                branches.gone.insert(local.to_owned(), remote.to_owned());
+            }
+        }
+        branches
+            .gone
+            .retain(|_, remote| !remotes.contains(remote.as_str()));
+        Ok(branches)
     }
     pub fn checkout_branch(&self, branch: &str) -> GitResult<()> {
         operations::checkout_branch(&self.context.root, branch)

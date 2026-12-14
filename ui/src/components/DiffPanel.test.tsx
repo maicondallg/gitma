@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { DiffPanel } from './DiffPanel';
 import { useAppStore } from '../store/app';
@@ -85,8 +85,8 @@ vi.mock('../lib/bridge', () => ({
 }));
 
 describe('DiffPanel header e botões de ação', () => {
+  afterEach(cleanup);
   beforeEach(() => {
-    cleanup();
     setLanguage('pt-BR');
     useAppStore.setState({
       selectedFile: {
@@ -117,10 +117,10 @@ describe('DiffPanel header e botões de ação', () => {
     expect(bdo?.textContent).toBe('src/radiar/doc_classification/api/docs/wells/search_wells.py');
   });
 
-  it('renderiza os botões "Só alterações", "Unificado" e "Lado a lado" com labels em linha única', () => {
+  it('renderiza os botões "Apenas alterações", "Unificado" e "Lado a lado" com labels em linha única', () => {
     render(<DiffPanel />);
 
-    const compactBtn = screen.getByRole('button', { name: /Só alterações/i });
+    const compactBtn = screen.getByRole('button', { name: /Apenas alterações/i });
     const unifiedBtn = screen.getByRole('button', { name: /Unificado/i });
     const splitBtn = screen.getByRole('button', { name: /Lado a lado/i });
 
@@ -128,7 +128,7 @@ describe('DiffPanel header e botões de ação', () => {
     expect(unifiedBtn).toBeInTheDocument();
     expect(splitBtn).toBeInTheDocument();
 
-    // Alterna compactDiff ao clicar em "Só alterações"
+    // Alterna compactDiff ao clicar em "Apenas alterações"
     fireEvent.click(compactBtn);
     expect(useAppStore.getState().compactDiff).toBe(true);
 
@@ -147,9 +147,9 @@ describe('DiffPanel header e botões de ação', () => {
     render(<DiffPanel />);
     expect(createModel.mock.calls.length - before).toBe(2);
 
-    fireEvent.click(screen.getByRole('button', { name: /Só alterações/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Apenas alterações/i }));
     await act(async () => { await Promise.resolve(); });
-    fireEvent.click(screen.getByRole('button', { name: /Só alterações/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Apenas alterações/i }));
 
     expect(createModel.mock.calls.length - before).toBe(2);
   });

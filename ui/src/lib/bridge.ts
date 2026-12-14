@@ -6,6 +6,8 @@ import { invoke as invokeNative, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { confirm, open } from '@tauri-apps/plugin-dialog';
 
+export interface BranchRefs { refs: string[]; gone: Record<string, string> }
+
 export interface BridgeAdapter {
   openRepository(path: string): Promise<Session>;
   cloneRepository?(source: string, destination: string): Promise<Session>;
@@ -16,6 +18,7 @@ export interface BridgeAdapter {
   closeRepository(sessionId: string): Promise<void>;
   getSnapshot(sessionId: string, requestId: number): Promise<Snapshot>;
   getHistory(sessionId: string, requestId: number, page: number, allBranches?: boolean): Promise<History>;
+  getBranches(sessionId: string): Promise<BranchRefs>;
   getCommitFiles(sessionId: string, requestId: number, oid: string): Promise<CommitFiles>;
   compareCommits?(sessionId: string, requestId: number, baseOid: string, targetOid: string): Promise<CommitFiles>;
   getFilePreview(sessionId: string, requestId: number, fileId: string): Promise<Preview>;
@@ -54,6 +57,7 @@ const nativeBridge: BridgeAdapter = {
   startupOptions: () => invoke('startup_options', {}),
   closeRepository: (sessionId) => invoke('close_repository', { sessionId }),
   getSnapshot: (sessionId, requestId) => invoke('get_snapshot', { sessionId, requestId }),
+  getBranches: (sessionId) => invoke('get_branches', { sessionId }),
   getHistory: (sessionId, requestId, page, allBranches) =>
     invoke('get_history', { sessionId, requestId, page, allBranches: allBranches ?? null }),
   getCommitFiles: (sessionId, requestId, oid) => invoke('get_commit_files', { sessionId, requestId, oid }),

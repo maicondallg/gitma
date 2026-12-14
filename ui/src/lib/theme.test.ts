@@ -123,3 +123,23 @@ describe('Theme Engine', () => {
     expect(applyEditorTheme).toHaveBeenCalledWith(BUILTIN_THEMES[1]);
   });
 });
+
+it('keeps normal Gitma Dark text at 4.5:1 or better on workspace backgrounds', () => {
+  const theme = getThemeById('gitma-dark');
+  applyTheme(theme);
+  const colors = theme.colors;
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(offset => {
+      const c = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const hover = document.documentElement.style.getPropertyValue('--surface-hover');
+  for (const bg of [colors.bg, colors.surface, colors.raised, colors.selected, hover]) {
+    for (const fg of [colors.text, colors.muted, colors.accent, colors.green, colors.red]) {
+      const contrast = (luminance(fg) + 0.05) / (luminance(bg) + 0.05);
+      expect(contrast, fg + ' on ' + bg).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

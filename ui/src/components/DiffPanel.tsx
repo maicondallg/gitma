@@ -1,3 +1,4 @@
+import { EmptyDiff } from './WorkspaceEmpty';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -15,12 +16,17 @@ import {
   Plus,
   Rows3,
   Undo2,
+  WrapText,
+  Pilcrow,
+  UserRound,
 } from 'lucide-react';
 import { useAppStore } from '../store/app';
 import { languageForPath, monaco } from '../lib/monaco';
 import { applyMonacoTheme } from '../lib/editorTheme';
 import { useI18n } from '../i18n';
 import { getActiveThemeId, getThemeById } from '../lib/theme';
+import { useFoldLabels } from '../lib/useFoldLabels';
+import { usePreference } from '../lib/preferences';
 import { getBridge } from '../lib/bridge';
 import type { BlameLine, DiffHunk, Session } from '../lib/types';
 import { formatFullDate } from './FilesPanel';
@@ -202,6 +208,8 @@ export function isEditableElement(el: Element | null): boolean {
 
 export const DiffPanel = memo(function DiffPanel() {
   const { t } = useI18n();
+  const [wrap, setWrap] = usePreference('diff-wrap');
+  const [ignoreTrim, setIgnoreTrim] = usePreference('diff-ignore-trim');
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const models = useRef<{ original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel } | null>(null);
@@ -244,7 +252,7 @@ export const DiffPanel = memo(function DiffPanel() {
   useEffect(() => {
     if (!expandedDiff) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
         e.preventDefault();
         setExpandedDiff(false);
       }
@@ -342,7 +350,7 @@ export const DiffPanel = memo(function DiffPanel() {
   // Tig / Vim-style keyboard navigation for scrolling the diff document and jumping between hunks
   useEffect(() => {
     const handleDiffKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || host.current?.closest('[inert]')) return;
       if (isEditableElement(document.activeElement)) return;
       if (document.querySelector('.modal-backdrop')) return;
 
@@ -544,15 +552,18 @@ export const DiffPanel = memo(function DiffPanel() {
       originalEditable: false,
       renderOverviewRuler: false,
       renderIndicators: true,
-      diffAlgorithm: 'legacy',
+      diffAlgorithm: 'advanced',
       maxComputationTime: 1000,
-      ignoreTrimWhitespace: false,
+      ignoreTrimWhitespace: ignoreTrim,
       renderMarginRevertIcon: false,
       lineNumbers: 'on',
-      lineDecorationsWidth: 18,
+      lineNumbersMinChars: 3,
+      lineDecorationsWidth: 12,
       lineHeight: 20,
-      fontSize: 13,
-      wordWrap: 'off',
+      fontSize: 14,
+      fontFamily: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
+      wordWrap: wrap ? 'on' : 'off',
+      diffWordWrap: wrap ? 'on' : 'off',
       padding: { top: 8 },
       hideUnchangedRegions: {
         enabled: compactDiff,
@@ -606,8 +617,17 @@ export const DiffPanel = memo(function DiffPanel() {
   }, [editorReadyNeeded]);
 
   useEffect(() => {
-    editor.current?.updateOptions({ renderSideBySide: diffMode === 'split' });
-  }, [diffMode]);
+    editor.current?.updateOptions({
+      renderSideBySide: diffMode === 'split',
+      // Monaco forces this override off on the hidden original in unified mode.
+      wordWrapOverride2: 'inherit',
+      wordWrap: wrap ? 'on' : 'off',
+      diffWordWrap: wrap ? 'on' : 'off',
+      ignoreTrimWhitespace: ignoreTrim,
+    });
+  }, [diffMode, wrap, ignoreTrim]);
+
+  useFoldLabels(host, editorReadyNeeded);
 
   useLayoutEffect(() => {
     const isRepo = selectedFile?.area === 'repo' || Boolean(selectedFile?.id.startsWith('repo:'));
@@ -991,11 +1011,18 @@ export const DiffPanel = memo(function DiffPanel() {
   );
 
   return (
-    <section className="diff-panel" aria-label="Diff">
+    <>
+    {!selectedFile && !preview && <EmptyDiff />}
+    <section className="diff-panel" aria-label="Diff" hidden={!selectedFile && !preview}>
       <header className="panel-header diff-header">
-        <span className="path-label" title={label}>
-          <bdo dir="ltr">{label}</bdo>
+        <span className="path-label" tabIndex={0} title={label}>
+          <bdo dir="ltr">{label.slice(0, label.lastIndexOf('/') + 1)}<strong>{label.slice(label.lastIndexOf('/') + 1)}</strong></bdo>
         </span>
+        {selectedFile && !selectedFile.isBinary && (selectedFile.insertions != null || selectedFile.deletions != null) &&
+          <span className="diff-stats">
+            <span>+{selectedFile.insertions ?? 0}</span>
+            <span>−{selectedFile.deletions ?? 0}</span>
+          </span>}
         {selectedFile && <button type="button" className="diff-file-history-button"
           onClick={() => openFileHistory(selectedFile.pathDisplay)} title={t('fileHistory.title')} aria-label={t('fileHistory.button')}>
           <History size={14} /><span>{t('fileHistory.button')}</span>
@@ -1004,7 +1031,18 @@ export const DiffPanel = memo(function DiffPanel() {
           onClick={() => void runOperation('openEditor', [], selectedFile.pathDisplay)} title={t('fileMenu.openEditor')} aria-label={t('files.openEditor')}>
           <Code2 size={14} /><span>{t('files.openEditor')}</span>
         </button>}
-        <div className="mode-switch" role="group" aria-label="Layout do diff">
+        <div className="mode-switch" role="group" aria-label="Diff">
+          {context.kind !== 'local' && !isRepoFile && preview?.kind === 'text' && (
+            <>
+              <button title={t('diff.prevHunk') + ' (P)'} onClick={() => editor.current?.goToDiff('previous')}><ChevronUp size={15} /></button>
+              <button title={t('diff.nextHunk') + ' (N)'} onClick={() => editor.current?.goToDiff('next')}><ChevronDown size={15} /></button>
+            </>
+          )}
+          <div className="diff-toolbar-separator" />
+          <button title={t('diff.wrap')} aria-pressed={wrap} onClick={() => setWrap(!wrap)}><WrapText size={15} /></button>
+          {!isRepoFile && (
+            <button title={t('diff.ignoreTrim')} aria-pressed={ignoreTrim} onClick={() => setIgnoreTrim(!ignoreTrim)}><Pilcrow size={15} /></button>
+          )}
           <button
             type="button"
             className={blameOpen ? 'active' : ''}
@@ -1013,7 +1051,7 @@ export const DiffPanel = memo(function DiffPanel() {
             aria-label={t('diff.toggleBlame')}
             aria-pressed={blameOpen}
           >
-            <History size={14} />
+            <UserRound size={14} />
             <span>{t('diff.toggleBlame')}</span>
           </button>
           {!isRepoFile && (
@@ -1029,6 +1067,7 @@ export const DiffPanel = memo(function DiffPanel() {
                 <FoldVertical size={14} />
                 <span>{t('diff.onlyChanges')}</span>
               </button>
+              <div className="diff-toolbar-separator" />
               <button
                 type="button"
                 className={diffMode === 'unified' ? 'active' : ''}
@@ -1066,8 +1105,10 @@ export const DiffPanel = memo(function DiffPanel() {
           </button>
         </div>
       </header>
+      {!isRepoFile && preview?.kind === 'text' && preview.original === preview.modified &&
+        <div className="diff-identical" role="status">{t('diff.noDiff')}</div>}
       {context?.kind === 'local' && selectedFile?.area && preview?.hunks && preview.hunks.length > 0 && (
-        <div className="diff-hunk-bar" role="toolbar" aria-label="Navegação de blocos">
+        <div className="diff-hunk-bar" role="toolbar" aria-label={t('diff.hunks')}>
           <div className="diff-hunk-info">
             <span className="hunk-badge">
               {t('diff.hunkBadge', {
@@ -1285,7 +1326,7 @@ export const DiffPanel = memo(function DiffPanel() {
                   <span className="diff-conflict-side-badge ours">
                     {t('conflicts.currentSideLabel')}
                   </span>
-                  <code className="diff-conflict-ref">{activeConflict.oursLabel}</code>
+                  <code className="diff-conflict-ref" title={activeConflict.oursLabel}>{activeConflict.oursLabel}</code>
                 </div>
                 <span className="diff-conflict-card-cta">
                   <Check size={12} />
@@ -1311,7 +1352,7 @@ export const DiffPanel = memo(function DiffPanel() {
                   <span className="diff-conflict-side-badge theirs">
                     {t('conflicts.incomingSideLabel')}
                   </span>
-                  <code className="diff-conflict-ref">{activeConflict.theirsLabel}</code>
+                  <code className="diff-conflict-ref" title={activeConflict.theirsLabel}>{activeConflict.theirsLabel}</code>
                 </div>
                 <span className="diff-conflict-card-cta">
                   <Check size={12} />
@@ -1410,7 +1451,7 @@ export const DiffPanel = memo(function DiffPanel() {
             )}
           </div>
         )}
-        {!preview && !selectedFile && <div className="empty-state">{t('diff.selectFile')}</div>}
+
         {loadingFile && (
           <div className="empty-state diff-preparing" role="status" aria-label={t('diff.loadingFile')}>
             <Clock size={16} className="spin" />
@@ -1433,5 +1474,6 @@ export const DiffPanel = memo(function DiffPanel() {
         <div ref={host} className="monaco-host" hidden={!editorPreview || (editorPreview.kind !== 'text' && editorPreview.kind !== 'conflict')} />
       </div>
     </section>
+    </>
   );
 });

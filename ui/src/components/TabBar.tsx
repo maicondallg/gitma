@@ -1,7 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createPortal } from 'react-dom';
 import {
-  ArrowDown,
+  ArrowDownUp,
+  Circle,
+  TriangleAlert,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -9,12 +12,13 @@ import {
   Copy,
   FolderGit2,
   FolderOpen,
-  GitBranch,
   Globe,
   History,
   List,
   Home,
   Loader2,
+  Minus,
+  Square,
   Palette,
   Plus,
   RotateCcw,
@@ -77,11 +81,11 @@ function saveCollapsedColors(colors: Set<string>): void {
   }
 }
 
-export const TabBar = memo(function TabBar() {
+export const TabBar = memo(function TabBar({ customTitle = false }: { customTitle?: boolean }) {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
-  const activeBranch = useAppStore((s) => s.snapshot?.branch ?? null);
-  const behind = useAppStore((s) => s.snapshot?.behind ?? 0);
+  const activeSnapshot = useAppStore((s) => s.snapshot);
+  const activeBranch = activeSnapshot?.branch;
   const openHome = useAppStore((s) => s.openHome);
   const switchTab = useAppStore((s) => s.switchTab);
   const closeTab = useAppStore((s) => s.closeTab);
@@ -538,14 +542,21 @@ export const TabBar = memo(function TabBar() {
   })).filter(group => group.tabs.length > 0);
 
   return (
-    <nav className="tab-bar" aria-label="Abas de projetos">
+    <nav className="tab-bar" aria-label="Abas de projetos" onMouseDown={event => {
+      if (!customTitle || event.button !== 0) return;
+      const target = event.target as HTMLElement;
+      if (!target.matches('.tab-list, .tab-bar, .window-drag') && !target.closest('.tab-bar-brand')) return;
+      event.preventDefault();
+      const nativeWindow = getCurrentWindow();
+      if (event.detail === 2) void nativeWindow.toggleMaximize();
+      else void nativeWindow.startDragging();
+    }}>
       {/* 1. Logo Gitma à esquerda */}
       <div className="tab-bar-brand" title="Gitma">
         <img src={logoSvg} alt="Gitma" className="brand-icon" />
-        <span className="brand-text">Gitma</span>
       </div>
 
-      <div className="tab-separator" />
+
 
       {/* 2. Aba Início */}
       <button
@@ -559,7 +570,7 @@ export const TabBar = memo(function TabBar() {
         <span className="tab-title">{t('tabs.home')}</span>
       </button>
 
-      <div className="tab-separator" />
+
 
       {/* 3. Lista de Abas e Grupos de Repositórios */}
       <div className="tab-list" ref={tabListRef}>
@@ -626,7 +637,7 @@ export const TabBar = memo(function TabBar() {
               >
                 <span
                   className="tab-group-chip-dot"
-                  style={{ backgroundColor: group.color, boxShadow: `0 0 6px ${group.color}` }}
+                  style={{ backgroundColor: group.color }}
                 />
                 {isEditing ? (
                   <input
@@ -818,6 +829,12 @@ export const TabBar = memo(function TabBar() {
               {group.tabs.map(({ tab, index }) => {
                 const isActive = tab.id === activeTabId;
                 const branch = isActive ? activeBranch : tab.snapshot?.branch;
+                const label = tabLabels.get(tab.id) ?? tab.name;
+                const snapshot = isActive ? activeSnapshot : tab.snapshot;
+                const dirty = snapshot && (snapshot.staged.length > 0 || snapshot.unstaged.length > 0);
+                const status = snapshot?.conflicted ? t('files.status.conflicted') : dirty ? t('files.localChanges') : '';
+                const sync = [snapshot?.behind && `↓ ${snapshot.behind}`, snapshot?.ahead && `↑ ${snapshot.ahead}`].filter(Boolean).join(' ');
+                const tooltip = [label, label !== tab.name && tab.name, tab.color && colorLabel, branch, tab.path, status, sync, t('tabs.middleClickClose')].filter(Boolean).join('\n');
                 const isSliding = slidingIndex === index;
                 const tabOperation = isActive
                   ? (operation ?? operationsBySession?.[tab.session.sessionId] ?? null)
@@ -828,6 +845,7 @@ export const TabBar = memo(function TabBar() {
                     key={tab.id}
                     data-tab-index={index}
                     role="button"
+                    aria-current={isActive ? 'page' : undefined}
                     tabIndex={0}
                     onClick={(e) => {
                       if (editingTabId === tab.id) return;
@@ -872,23 +890,21 @@ export const TabBar = memo(function TabBar() {
                       });
                     }}
                     className={`tab-item tab-project ${isActive ? 'active' : ''} ${isSliding ? 'is-sliding' : ''}`}
-                    style={{
-                      borderTopColor: tab.color ? tab.color : undefined,
-                    }}
                     onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         void switchTab(tab.id);
                       }
                     }}
-                    title={`${tab.path}${tab.color ? ` (${t('tabs.coloredGroup')})` : ''}\n${t('tabs.middleClickClose')}`}
+                    title={tooltip}
                   >
                     {/* Ponto colorido de grupo */}
                     {tab.color ? (
                       <span
-                        className="tab-color-dot"
-                        style={{ backgroundColor: tab.color, boxShadow: `0 0 6px ${tab.color}99` }}
-                        title={t('tabs.coloredGroup')}
+                        className="tab-color-dot" hidden={hasMultiple}
+                        style={{ backgroundColor: tab.color }}
+                        title={colorLabel || t('tabs.coloredGroup')}
                       />
                     ) : (
                       <FolderGit2 size={13} className="tab-icon" />
@@ -945,19 +961,19 @@ export const TabBar = memo(function TabBar() {
                           setEditingTabId(tab.id);
                           setEditingTabName(tab.name);
                         }}
-                        title={`${tab.name} · ${t('tabs.doubleClickToRename')}`}
+                        title={`${tooltip}\n${t('tabs.doubleClickToRename')}`}
                       >
-                        {tabLabels.get(tab.id) ?? tab.name}
+                        {label}
                       </span>
                     )}
 
-                    {branch && (
-                      <span className="tab-branch-pill" title={`Branch: ${branch}`}>
-                        <GitBranch size={10} className="tab-branch-icon" />
-                        <span className="tab-branch-name">{branch}</span>
+                    {(status || sync) && (
+                      <span className="tab-state" title={[status, sync].filter(Boolean).join(' · ')}>
+                        {snapshot?.conflicted ? <TriangleAlert className="conflict" size={14} aria-label={status} />
+                          : dirty ? <Circle className="dirty" size={7} aria-label={status} /> : null}
+                        {sync && <ArrowDownUp size={12} aria-label={sync} />}
                       </span>
                     )}
-
                     {tabOperation && (
                       <span
                         className="tab-op-indicator"
@@ -979,7 +995,7 @@ export const TabBar = memo(function TabBar() {
                       title={t('tabs.close')}
                       aria-label={t('tabs.closeTabAria', { name: tab.name })}
                     >
-                      <X size={12} />
+                      <X size={14} />
                     </button>
                   </div>
                 );
@@ -1072,32 +1088,6 @@ export const TabBar = memo(function TabBar() {
       <div className="tab-bar-right-actions">
         {activeTabId !== 'home' && (
           <>
-            {behind > 0 && (
-              <button
-                type="button"
-                className="tab-bar-badge-btn behind-badge"
-                onClick={() => void runOperation('pull')}
-                disabled={!!operation}
-                title={t('sync.pullBehind', { count: behind })}
-                aria-label={t('sync.pullBehind', { count: behind })}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: 'var(--accent)',
-                  background: 'rgba(59, 130, 246, 0.12)',
-                  border: '1px solid rgba(59, 130, 246, 0.25)',
-                  borderRadius: '4px',
-                  padding: '2px 6px',
-                  cursor: 'pointer'
-                }}
-              >
-                <ArrowDown size={12} />
-                <span>{behind}</span>
-              </button>
-            )}
             <AccountSelector />
             <button
               type="button"
@@ -1129,6 +1119,15 @@ export const TabBar = memo(function TabBar() {
           <Settings size={15} />
         </button>
       </div>
+
+      {customTitle && (
+        <div className="window-controls">
+          <div className="window-drag" />
+          <button title={t('app.minimize')} onClick={() => void getCurrentWindow().minimize()}><Minus size={15} /></button>
+          <button title={t('app.maximize')} onClick={() => void getCurrentWindow().toggleMaximize()}><Square size={12} /></button>
+          <button title={t('app.closeWindow')} onClick={() => void getCurrentWindow().close()}><X size={16} /></button>
+        </div>
+      )}
 
       {/* Menu de Contexto da Aba */}
       {contextMenu && (

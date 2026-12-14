@@ -463,6 +463,16 @@ describe('repository state coordination', () => {
     expect(store.getState().preview?.version).toBe('new');
   });
 
+  it('shows a failed preview on the requested file and allows retrying it', async () => {
+    const { store, adapter } = await setup();
+    const file = store.getState().snapshot!.unstaged[1];
+    vi.spyOn(adapter, 'getFilePreview').mockRejectedValueOnce(new Error('Preview unavailable'));
+    await store.getState().selectFile(file);
+    expect(store.getState().preview).toMatchObject({ kind: 'missing', fileId: file.id });
+    await store.getState().selectFile(file);
+    expect(store.getState().preview).toMatchObject({ kind: 'text', fileId: file.id });
+  });
+
   it('reuses commit files and previews when revisiting immutable history', async () => {
     const { store, adapter } = await setup();
     const filesSpy = vi.spyOn(adapter, 'getCommitFiles');

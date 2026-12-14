@@ -176,7 +176,7 @@ describe('listas de alterações', () => {
     render(<CommitForm />)
 
     expect(screen.getByText('Criar commit')).toHaveClass('lists-commit-btn-label-full')
-    expect(screen.getByText('Commit')).toHaveClass('lists-commit-btn-label-short')
+    expect(screen.getByText('Commit', { selector: 'button span' })).toHaveClass('lists-commit-btn-label-short')
     expect(screen.getByText('5 caracteres')).toHaveClass('lists-character-count-full')
     expect(screen.getByText('5 carac.')).toHaveClass('lists-character-count-short')
   })
@@ -232,16 +232,15 @@ describe('gráfico', () => {
     expect(selectLocal).toHaveBeenCalledTimes(1)
   })
 
-  it('exibe o ponto indicador (•) na branch ativa e abre menu de contexto no clique com botão direito', async () => {
+  it('destaca a branch ativa e abre menu de contexto no clique com botão direito', async () => {
     const commit = { oid: 'c12345678901', parents: [], refs: ['HEAD -> main', 'origin/feat'], author: 'Dev', timestamp: Math.floor(Date.now() / 1000), subject: 'Ref test' }
     useAppStore.setState(state({
       snapshot: { ...state().snapshot!, branch: 'main' },
       history: { sessionId: 's', requestId: 1, page: 0, rows: [{ commit, row: 0, lane: 0, parentLanes: [], connections: [], activeLanes: [0] }], laneCount: 1, hasMore: false, historyKey: 'h' }
     }))
     render(<GraphPanel />)
-    // O chip da branch HEAD deve conter o dot •
     const headChip = screen.getByTitle('HEAD -> main')
-    expect(headChip).toHaveTextContent('•')
+    expect(headChip).toHaveClass('lists-ref-head')
 
     // Botão direito abre menu de contexto
     fireEvent.contextMenu(headChip)
@@ -274,8 +273,8 @@ describe('gráfico', () => {
     }))
     render(<GraphPanel />)
 
-    // O badge +2 de overflow deve estar presente
-    const overflowBadge = screen.getByText('+2')
+    // O badge +3 de overflow deve estar presente
+    const overflowBadge = screen.getByText('+3')
     expect(overflowBadge).toBeInTheDocument()
 
     // Clicar no badge abre o popover com todas as 4 referências
@@ -489,7 +488,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     }))
 
     render(<GraphPanel />)
-    const overflowBadge = screen.getByText('+2')
+    const overflowBadge = screen.getByText('+3')
     fireEvent.click(overflowBadge)
 
     expect(screen.getByRole('dialog', { name: /Referências do commit/i })).toBeInTheDocument()
@@ -536,7 +535,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('renderiza toolbar com nome do repositório, branch ao lado, sem path e ações centralizadas', () => {
+  it('renderiza toolbar com nome do repositório, branch ao lado, sem path e ações agrupadas', () => {
     useAppStore.setState(
       state({
         activeTabId: '/repo/test',
@@ -546,7 +545,10 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
           requestId: 1,
           revision: 1,
           branch: 'develop',
-          upstream: null,
+          upstream: 'origin/develop',
+          ahead: 2,
+          behind: 1,
+          stashCount: 4,
           conflicted: false,
           staged: [],
           unstaged: [],
@@ -566,12 +568,18 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     // O path da pasta NÃO deve ser mostrado
     expect(screen.queryByText('/home/user/projects/repo-test')).not.toBeInTheDocument()
 
-    // Botões de ação centralizados devem estar presentes
+    // Ações e contadores do repositório ativo
     expect(screen.getByText('Nova branch')).toBeInTheDocument()
     expect(screen.getByText('Fetch')).toBeInTheDocument()
     expect(screen.getByText('Pull')).toBeInTheDocument()
     expect(screen.getByText('Push')).toBeInTheDocument()
     expect(screen.getByText('Stash')).toBeInTheDocument()
+    expect(screen.getByText('Stash').closest('button')).toHaveTextContent('Stash(4)')
+    expect(screen.getByText('Push').closest('button')).toHaveTextContent('Push↑2')
+    const pull = screen.getByText('Pull').closest('button')!
+    expect(pull).toHaveTextContent('Pull↓1')
+    fireEvent.click(pull)
+    expect(actions.runOperation).toHaveBeenCalledWith('pull')
   })
 
   it('abre configurações após carregar o modal sob demanda', async () => {
@@ -820,7 +828,9 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(selectFile).toHaveBeenCalledWith(bFile);
   });
 
-  it('atualiza o diff enquanto a seta é segurada e para ao soltá-la', async () => {
+  it('atualiza o diff enquanto a seta é segurada e para ao soltá-la', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const files = Array.from({ length: 12 }, (_, index) => file(`f${index}`, `src/file-${index}.rs`, 'commit'));
     const selectFile = vi.fn(async (selected: FileEntry) => {
       useAppStore.setState({ selectedFile: selected });
@@ -843,7 +853,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(selectFile).toHaveBeenCalledTimes(4);
     expect(selectFile).toHaveBeenNthCalledWith(4, files[4], { deferPreview: true });
 
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 90)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(90); });
     expect(selectFile).toHaveBeenCalledTimes(5);
     expect(selectFile).toHaveBeenLastCalledWith(files[4]);
     fireEvent.keyDown(window, { key: 'ArrowDown', repeat: true });
@@ -853,12 +863,12 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(selectFile).toHaveBeenCalledTimes(7);
     expect(selectFile).toHaveBeenLastCalledWith(files[5]);
     fireEvent.keyDown(window, { key: 'ArrowDown', repeat: true });
-    await new Promise((resolve) => setTimeout(resolve, 110));
+    await vi.advanceTimersByTimeAsync(110);
     expect(selectFile).toHaveBeenCalledTimes(7);
     expect(useAppStore.getState().selectedFile).toBe(files[5]);
   });
 
-  it('GraphPanel renderiza 5 colunas com divisores verticais contínuos no cabeçalho e nas linhas', () => {
+  it('GraphPanel renderiza 5 colunas com espaços para redimensionamento no cabeçalho e nas linhas', () => {
     const c1 = { oid: 'c11111111111', parents: [], refs: ['main'], author: 'Alice', timestamp: 1695000000, subject: 'Fix bug' };
 
     useAppStore.setState(state({
@@ -907,6 +917,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
   });
 
   it('permite redimensionar colunas de Grafo e Autor no GraphPanel', () => {
+    localStorage.setItem('Gitma:history-date', 'true');
     const c1 = { oid: 'c11111111111', parents: [], refs: ['main'], author: 'Alice', timestamp: 1695000000, subject: 'Fix bug' };
 
     useAppStore.setState(state({
@@ -1015,7 +1026,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(screen.getByText('Em stage')).toHaveClass('lists-group-title-full');
     expect(screen.getByText('Stage')).toHaveClass('lists-group-title-short');
     expect(screen.getByText('Fora do stage')).toHaveClass('lists-group-title-full');
-    expect(screen.getByText('Fora')).toHaveClass('lists-group-title-short');
+    expect(screen.getByText('Sem stage')).toHaveClass('lists-group-title-short');
 
     // Botões de ação
     expect(screen.getByText('Descartar tudo')).toHaveClass('lists-action-label-full');

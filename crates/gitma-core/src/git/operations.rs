@@ -189,16 +189,22 @@ pub fn push_force_with_lease(root: &Path) -> GitResult<()> {
 }
 pub fn checkout_branch(root: &Path, branch: &str) -> GitResult<()> {
     let mut trimmed = branch.trim();
+    if let Some(local) = trimmed.strip_prefix("refs/heads/") {
+        return mutate(root, &["switch", "--no-guess", "--", local]).map(|_| ());
+    }
     if let Some(stripped) = trimmed.strip_prefix("tag: ") {
         trimmed = stripped.trim();
     }
     if let Some(stripped) = trimmed.strip_prefix("refs/tags/") {
         trimmed = stripped.trim();
     }
-    let normalized = trimmed.strip_prefix("remotes/").unwrap_or(trimmed);
+    let explicit_remote = trimmed.strip_prefix("refs/remotes/");
+    let normalized = explicit_remote
+        .or_else(|| trimmed.strip_prefix("remotes/"))
+        .unwrap_or(trimmed);
 
     let remote_ref = format!("refs/remotes/{normalized}");
-    if super::runner::read(root, &["show-ref", "--verify", &remote_ref]).is_ok() {
+    if explicit_remote.is_some() || read(root, &["show-ref", "--verify", &remote_ref]).is_ok() {
         let local_name = if let Ok(remotes_out) = super::runner::read(root, &["remote"]) {
             let remotes_str = String::from_utf8_lossy(&remotes_out);
             let mut matched = None;
@@ -224,9 +230,9 @@ pub fn checkout_branch(root: &Path, branch: &str) -> GitResult<()> {
 
         let local_ref = format!("refs/heads/{local_name}");
         if super::runner::read(root, &["show-ref", "--verify", &local_ref]).is_ok() {
-            mutate(root, &["checkout", &local_name]).map(|_| ())
+            mutate(root, &["switch", "--no-guess", "--", &local_name]).map(|_| ())
         } else {
-            mutate(root, &["checkout", "--track", normalized]).map(|_| ())
+            mutate(root, &["checkout", "--track", &remote_ref]).map(|_| ())
         }
     } else {
         mutate(root, &["checkout", trimmed]).map(|_| ())

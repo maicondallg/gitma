@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CleanWorkspace } from './WorkspaceEmpty';
+import { memo, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import {
   ArrowRightLeft,
-  Calendar,
+  Search,
   Check,
   ChevronDown,
   ChevronRight,
@@ -21,7 +22,7 @@ import {
   List,
   TriangleAlert,
   Undo2,
-  User,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useAppStore } from '../store/app';
@@ -30,6 +31,7 @@ import type { Area, FileEntry } from '../lib/types';
 import { FileContextMenu } from './FileContextMenu';
 import { DirContextMenu } from './DirContextMenu';
 import { FileExplorer } from './FileExplorer';
+import { ComfortableRows, usePreference } from '../lib/preferences';
 import './Lists.css';
 
 const fullDateFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -55,7 +57,7 @@ export function formatFullDate(timestamp: number): string {
 }
 
 const FLAT_ROW_HEIGHT = 36;
-const TREE_ROW_HEIGHT = 25;
+const TREE_ROW_HEIGHT = 28;
 // Keep the visible-files memo stable while only the selection changes.
 const EMPTY_FILES: FileEntry[] = [];
 const statusGlyph: Record<FileEntry['status'], LucideIcon> = {
@@ -338,14 +340,15 @@ const FileRow = memo(function FileRow({
             onStage(file);
           }
         }}
-        title={`${file.pathDisplay}\n(${t('files.doubleClickToToggle', { action: actionText })})`}
+        title={canStage ? `${file.pathDisplay}\n(${t('files.doubleClickToToggle', { action: actionText })})` : file.pathDisplay}
       >
+        {isTree && indent > 6 && <span className="tree-guides" style={{ width: indent - 6 }} aria-hidden="true" />}
         <span className={`lists-status lists-status-${file.status} ${isTree ? 'is-tree-status' : ''}`} title={statusText} aria-label={statusText}>
           <Icon size={isTree ? 12 : 14} strokeWidth={2} aria-hidden="true" />
         </span>
         <span className={`lists-file-name ${isTree ? 'is-tree-file-name' : ''}`}>
-          {file.name}
-          {showDir && <small>{file.directory || 'raiz'}</small>}
+          <span>{file.name}</span>
+          {showDir && <small>{file.directory || t('files.root')}</small>}
         </span>
         <div className={`lists-file-metrics ${isTree ? 'is-tree-metrics' : ''}`}>
           {file.isBinary ? (
@@ -417,10 +420,11 @@ export const DirRow = memo(function DirRow({
       <button
         type="button"
         className="lists-tree-dir-row"
-        style={{ paddingLeft: `${6 + node.depth * 11}px` }}
+        style={{ paddingLeft: `${6 + node.depth * 14}px` }}
         onClick={onToggle}
         title={node.fullPath}
       >
+        {node.depth > 0 && <span className="tree-guides" style={{ width: node.depth * 14 }} aria-hidden="true" />}
         {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
         {isCollapsed ? <Folder size={13} /> : <FolderOpen size={13} />}
         <span className="lists-tree-dir-name">{node.name}</span>
@@ -476,6 +480,7 @@ export const DirRow = memo(function DirRow({
 const FileGroup = memo(function FileGroup({
   title,
   shortTitle,
+  emptyMessage,
   files,
   selectedId,
   area,
@@ -498,6 +503,7 @@ const FileGroup = memo(function FileGroup({
 }: {
   title: string;
   shortTitle?: string;
+  emptyMessage?: string;
   files: FileEntry[];
   selectedId?: string;
   area: Area;
@@ -509,7 +515,7 @@ const FileGroup = memo(function FileGroup({
   onSelect: (file: FileEntry) => void;
   onPrefetch?: (file: FileEntry) => void;
   onStage: (file: FileEntry) => void;
-  onAll: () => void;
+  onAll?: () => void;
   onDiscard?: (file: FileEntry) => void;
   onDiscardAll?: () => void;
   onStageDir?: (files: FileEntry[]) => void;
@@ -529,7 +535,7 @@ const FileGroup = memo(function FileGroup({
 
   const count = isTree ? visibleItems.length : files.length;
   const viewportRef = useRef<HTMLDivElement>(null);
-  const rowHeight = isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT;
+  const rowHeight = (isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT) + (useContext(ComfortableRows) ? 4 : 0);
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => viewportRef.current,
@@ -539,7 +545,7 @@ const FileGroup = memo(function FileGroup({
 
   useEffect(() => {
     virtualizer.measure();
-  }, [count, virtualizer, isTree]);
+  }, [count, virtualizer, rowHeight]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -564,7 +570,8 @@ const FileGroup = memo(function FileGroup({
   }, [files]);
 
   return (
-    <div className="lists-file-group">
+    <div className="lists-file-group" data-empty={files.length === 0}
+      style={{ maxHeight: count ? `calc(var(--group-header-height) + ${count * rowHeight}px)` : undefined }}>
       <div className="lists-group-header">
         <span className="lists-group-title" title={`${title} (${files.length})`}>
           <span className="lists-group-title-full">{title}</span>
@@ -577,7 +584,7 @@ const FileGroup = memo(function FileGroup({
             </span>
           )}
         </span>
-        {files.length > 0 && (
+        {files.length > 0 && onAll && (
           <div className="lists-group-header-actions">
             {area === 'unstaged' && onDiscardAll && (
               <button
@@ -606,7 +613,10 @@ const FileGroup = memo(function FileGroup({
           </div>
         )}
       </div>
-      <div ref={viewportRef} className="lists-file-scroll" tabIndex={0}>
+      {files.length === 0 && emptyMessage && (
+        <div className="lists-group-empty" role="status">{emptyMessage}</div>
+      )}
+      <div ref={viewportRef} className="lists-file-scroll" tabIndex={0} hidden={!count}>
         <div className="lists-virtual-content" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((item) => {
             if (isTree) {
@@ -619,7 +629,7 @@ const FileGroup = memo(function FileGroup({
                   <div
                     key={node.id}
                     className="lists-virtual-row lists-tree-row"
-                    style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                    style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                   >
                     <DirRow
                       node={node}
@@ -641,14 +651,14 @@ const FileGroup = memo(function FileGroup({
                 <div
                   key={file.id}
                   className="lists-virtual-row lists-tree-row"
-                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                 >
                   <FileRow
                     file={file}
                     selected={file.id === selectedId}
                     canStage
                     disabled={disabled}
-                    indent={6 + node.depth * 11}
+                    indent={6 + node.depth * 14}
                     showDir={false}
                     isTree={true}
                     onStage={onStage}
@@ -667,7 +677,7 @@ const FileGroup = memo(function FileGroup({
               <div
                 key={file.id}
                 className="lists-virtual-row"
-                style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${FLAT_ROW_HEIGHT}px` }}
+                style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
               >
                 <FileRow
                   file={file}
@@ -726,7 +736,7 @@ const VirtualHistoryFiles = memo(function VirtualHistoryFiles({
 
   const count = isTree ? visibleItems.length : files.length;
   const viewportRef = useRef<HTMLDivElement>(null);
-  const rowHeight = isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT;
+  const rowHeight = (isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT) + (useContext(ComfortableRows) ? 4 : 0);
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => viewportRef.current,
@@ -736,7 +746,7 @@ const VirtualHistoryFiles = memo(function VirtualHistoryFiles({
 
   useEffect(() => {
     virtualizer.measure();
-  }, [count, virtualizer, isTree]);
+  }, [count, virtualizer, rowHeight]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -762,7 +772,7 @@ const VirtualHistoryFiles = memo(function VirtualHistoryFiles({
                 <div
                   key={node.id}
                   className="lists-virtual-row lists-tree-row"
-                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                 >
                   <DirRow
                     node={node}
@@ -781,13 +791,13 @@ const VirtualHistoryFiles = memo(function VirtualHistoryFiles({
               <div
                 key={file.id}
                 className="lists-virtual-row lists-tree-row"
-                style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
               >
                 <FileRow
                   file={file}
                   selected={file.id === selectedId}
                   canStage={false}
-                  indent={6 + node.depth * 11}
+                  indent={6 + node.depth * 14}
                   showDir={false}
                   isTree={true}
                   onStage={NOOP_STAGE}
@@ -805,7 +815,7 @@ const VirtualHistoryFiles = memo(function VirtualHistoryFiles({
             <div
               key={file.id}
               className="lists-virtual-row"
-              style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${FLAT_ROW_HEIGHT}px` }}
+              style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
             >
               <FileRow
                 file={file}
@@ -853,7 +863,7 @@ export const FilesPanel = memo(function FilesPanel() {
   const restoreCommitFile = useAppStore((state) => state.restoreCommitFile);
   const resolveConflict = useAppStore((state) => state.resolveConflict);
   const setBlameOpen = useAppStore((state) => state.setBlameOpen);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   const [fileContextMenu, setFileContextMenu] = useState<{
     x: number;
@@ -886,15 +896,25 @@ export const FilesPanel = memo(function FilesPanel() {
     []
   );
 
+  const [detailsOpen, setDetailsOpen] = usePreference('commit-details', true);
+  const [filter, setFilter] = useState<string | null>(null);
+  const query = filter?.trim().toLowerCase();
+  useEffect(() => setFilter(null), [session?.sessionId, context.kind, filesTab]);
   const local = context?.kind === 'local';
-  const staged = local ? snapshot?.staged ?? EMPTY_FILES : EMPTY_FILES;
-  const unstaged = local ? snapshot?.unstaged ?? EMPTY_FILES : EMPTY_FILES;
-  const historical = local ? EMPTY_FILES : commitFiles ?? EMPTY_FILES;
-  const totalCount = local ? staged.length + unstaged.length : historical.length;
+  const allHistorical = local ? EMPTY_FILES : commitFiles ?? EMPTY_FILES;
+  const [staged, unstaged, historical] = useMemo(() => [
+    local ? snapshot?.staged ?? EMPTY_FILES : EMPTY_FILES,
+    local ? snapshot?.unstaged ?? EMPTY_FILES : EMPTY_FILES,
+    allHistorical,
+  ].map(files => query ? files.filter(f => f.pathDisplay.toLowerCase().includes(query)) : files),
+  [local, snapshot, allHistorical, query]);
+  const totalCount = useMemo(() => local
+    ? new Set([...staged, ...unstaged].map(file => file.pathDisplay)).size
+    : historical.length, [local, staged, unstaged, historical]);
   const isTree = fileViewMode === 'tree';
 
   const computedCommitStats = useMemo(() => {
-    if (commitStats) return commitStats;
+    if (!query && commitStats) return commitStats;
     if (local || historical.length === 0) return null;
     let ins = 0;
     let del = 0;
@@ -907,7 +927,7 @@ export const FilesPanel = memo(function FilesPanel() {
       insertions: ins,
       deletions: del,
     };
-  }, [commitStats, local, historical]);
+  }, [commitStats, local, historical, query]);
 
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
 
@@ -915,7 +935,7 @@ export const FilesPanel = memo(function FilesPanel() {
 
   useEffect(() => {
     setCollapsedDirs(new Set());
-  }, [context?.kind, contextCommitOid]);
+  }, [context?.kind, contextCommitOid, query]);
 
   const toggleDir = useCallback((dirPath: string) => {
     setCollapsedDirs((prev) => {
@@ -1038,7 +1058,7 @@ export const FilesPanel = memo(function FilesPanel() {
         runOperation: curRunOperation,
       } = navRef.current;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (curPane !== 'files') return;
+      if (curPane !== 'files' || document.querySelector('[inert] .lists-files-panel')) return;
       if (document.querySelector('.modal-backdrop')) return;
 
       const activeElement = document.activeElement;
@@ -1109,7 +1129,7 @@ export const FilesPanel = memo(function FilesPanel() {
         }
       } else if (e.key === ' ' || e.code === 'Space') {
         const currentFile = useAppStore.getState().selectedFile;
-        if (!isLocal || !currentFile) return;
+        if (!isLocal || !currentFile || !curVisibleFiles.some(f => f.id === currentFile.id)) return;
         e.preventDefault();
         if (currentFile.area === 'unstaged') {
           void curRunOperation('stage', [currentFile.id]);
@@ -1223,7 +1243,7 @@ export const FilesPanel = memo(function FilesPanel() {
       onClick={() => setActivePane('files')}
     >
       <header className="lists-panel-header files-panel-header-with-tabs">
-        <div className="files-mode-tabs" role="tablist" aria-label="Abas de arquivos">
+        <div className="files-mode-tabs" role="tablist" aria-label={t('files.tabs')}>
           <button
             type="button"
             role="tab"
@@ -1251,109 +1271,112 @@ export const FilesPanel = memo(function FilesPanel() {
       ) : (
         <>
           {context.kind === 'compare' && (
-        <div className="commit-info-card compare-info-card" aria-label="Detalhes da comparação">
+        <div className="commit-info-card compare-info-card" aria-label={t('files.comparison')}>
           <div className="commit-info-header">
             <div className="commit-info-subject" style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>Comparando:</span>
-              <code>{context.baseOid.slice(0, 8)}</code>
-              <span>↔</span>
-              <code>{context.targetOid.slice(0, 8)}</code>
+              {t('compare.comparing', { base: context.baseOid.slice(0, 8), target: context.targetOid.slice(0, 8) })}
             </div>
           </div>
         </div>
       )}
 
       {context.kind === 'commit' && (selectedCommit || context.oid) && (
-        <div className="commit-info-card" aria-label="Detalhes do commit selecionado">
-          <div className="commit-info-header">
-            <div className="commit-info-subject" title={selectedCommit?.subject ?? context.oid}>
-              {selectedCommit?.subject ?? `Commit ${context.oid}`}
-            </div>
-            <div className="commit-info-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <button
-                type="button"
-                className="commit-info-hash-btn"
-                onClick={() => void openInBrowser?.({ commitOid: selectedCommit?.oid ?? context.oid })}
-                title={t('fileMenu.openCommitInBrowser')}
-                aria-label={t('fileMenu.openCommitInBrowser')}
-              >
-                <Globe size={12} />
-              </button>
-              <button
-                type="button"
-                className={`commit-info-hash-btn ${copiedHash === (selectedCommit?.oid ?? context.oid) ? 'is-copied' : ''}`}
-                onClick={() => void handleCopyHash(selectedCommit?.oid ?? context.oid)}
-                title={t('files.fullHash', { hash: selectedCommit?.oid ?? context.oid })}
-              >
-                {copiedHash === (selectedCommit?.oid ?? context.oid) ? (
-                  <>
-                    <Check size={12} className="copy-icon-check" />
-                    <span>{t('files.copied')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={12} />
-                    <code>{(selectedCommit?.oid ?? context.oid).slice(0, 8)}</code>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {selectedCommit && (
-            <div className="commit-info-meta">
-              <span className="commit-info-author" title={`Autor: ${selectedCommit.author}`}>
-                <User size={12} className="commit-meta-icon" />
-                <strong>{selectedCommit.author}</strong>
-              </span>
-              <time
-                className="commit-info-date"
-                dateTime={new Date(selectedCommit.timestamp * 1000).toISOString()}
-                title={new Date(selectedCommit.timestamp * 1000).toLocaleString()}
-              >
-                <Calendar size={12} className="commit-meta-icon" />
-                <span>{formatFullDate(selectedCommit.timestamp)}</span>
-              </time>
-            </div>
-          )}
-
-          {commitDetails && (commitDetails.committerName !== commitDetails.authorName || commitDetails.committerTimestamp !== commitDetails.authorTimestamp) && (
-            <div className="commit-info-committer" title={`${commitDetails.committerName} <${commitDetails.committerEmail}>`}>
-              <span className="commit-info-committer-label">{t('files.committer')}</span>
-              <strong>{commitDetails.committerName}</strong>
-            </div>
-          )}
-
-          {commitDetails?.parents && commitDetails.parents.length > 0 && (
-            <div className="commit-info-parents">
-              <span className="commit-info-parents-label">{t('files.parents')}</span>
-              <div className="commit-info-parents-list">
-                {commitDetails.parents.map((parent) => (
-                  <button
-                    key={parent}
-                    type="button"
-                    className="commit-parent-badge"
-                    onClick={() => void selectCommit(parent)}
-                    title={`${t('diff.clickToSelectCommit')}: ${parent}`}
+        <div className="commit-info-card" aria-label={t('files.details')}>
+          <button type="button" className="commit-info-subject" title={selectedCommit?.subject ?? context.oid}
+            aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
+            <span>{selectedCommit?.subject ?? `Commit ${context.oid}`}</span>
+            {detailsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </button>
+          {detailsOpen && (
+            <>
+              {selectedCommit && (
+                <div className="commit-info-meta">
+                  <span className="commit-info-author" title={selectedCommit.author}>
+                    <strong>{selectedCommit.author}</strong>
+                  </span>
+                  <time
+                    className="commit-info-date"
+                    dateTime={new Date(selectedCommit.timestamp * 1000).toISOString()}
+                    title={new Date(selectedCommit.timestamp * 1000).toLocaleString()}
                   >
-                    <code>{parent.slice(0, 8)}</code>
+                    {new Date(selectedCommit.timestamp * 1000).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time>
+                </div>
+              )}
+
+              {commitDetails && (commitDetails.committerName !== commitDetails.authorName || commitDetails.committerTimestamp !== commitDetails.authorTimestamp) && (
+                <div className="commit-info-committer" title={`${commitDetails.committerName} <${commitDetails.committerEmail}>`}>
+                  <span className="commit-info-committer-label">{t('files.committer')}</span>
+                  <strong>{commitDetails.committerName}</strong>
+                </div>
+              )}
+
+              <div className="commit-info-links">
+                <div className="commit-info-header-actions">
+                  <button
+                    type="button"
+                    className="commit-info-hash-btn"
+                    onClick={() => void openInBrowser?.({ commitOid: selectedCommit?.oid ?? context.oid })}
+                    title={t('fileMenu.openCommitInBrowser')}
+                    aria-label={t('fileMenu.openCommitInBrowser')}
+                  >
+                    <Globe size={12} />
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={`commit-info-hash-btn ${copiedHash === (selectedCommit?.oid ?? context.oid) ? 'is-copied' : ''}`}
+                    onClick={() => void handleCopyHash(selectedCommit?.oid ?? context.oid)}
+                    title={t('files.fullHash', { hash: selectedCommit?.oid ?? context.oid })}
+                  >
+                    {copiedHash === (selectedCommit?.oid ?? context.oid) ? (
+                      <>
+                        <Check size={12} className="copy-icon-check" />
+                        <span>{t('files.copied')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={12} />
+                        <code>{(selectedCommit?.oid ?? context.oid).slice(0, 8)}</code>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {commitDetails?.parents && commitDetails.parents.length > 0 && (
+                  <div className="commit-info-parents">
+                    <span className="commit-info-parents-label">{t(commitDetails.parents.length === 1 ? 'files.parent' : 'files.parents')}</span>
+                    <div className="commit-info-parents-list">
+                      {commitDetails.parents.map((parent) => (
+                        <button
+                          key={parent}
+                          type="button"
+                          className="commit-parent-badge"
+                          onClick={() => void selectCommit(parent)}
+                          title={`${t('diff.clickToSelectCommit')}: ${parent}`}
+                        >
+                          <code>{parent.slice(0, 8)}</code>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
               </div>
-            </div>
+              {commitDetails?.body?.trim() && (
+                <details key={context.oid} className="commit-info-body">
+                  <summary>{t('files.description')}</summary>
+                  <pre>{commitDetails.body.trim()}</pre>
+                </details>
+              )}
+            </>
           )}
-
-          {commitDetails?.body && commitDetails.body.trim().length > 0 && (
-            <div className="commit-info-body">
-              <pre>{commitDetails.body.trim()}</pre>
-            </div>
-          )}
-
         </div>
       )}
 
-      <div className="commit-files-toolbar">
-        <span className="commit-files-count">{t('files.statsSummary', { count: totalCount })}</span>
+      {(totalCount > 0 || filter !== null) && <div className="commit-files-toolbar">
+        <span className="commit-files-count" title={totalCount === 1 ? t('files.singleChange') : t('files.statsSummary', { count: totalCount })}>
+          <span>{totalCount === 1 ? t('files.singleChange') : t('files.statsSummary', { count: totalCount })}</span>
+          <span className="short-file-count">{totalCount === 1 ? '1' : t('files.repoFilesCount', { count: totalCount })}</span>
+        </span>
         <div className="commit-files-toolbar-actions">
           {!local && computedCommitStats && (
             <div className="commit-stats-badges">
@@ -1361,7 +1384,9 @@ export const FilesPanel = memo(function FilesPanel() {
               {computedCommitStats.deletions > 0 && <span className="stat-badge stat-badge-del">-{computedCommitStats.deletions}</span>}
             </div>
           )}
-          <div className="view-mode-switch" role="group" aria-label="Modo de visualização dos arquivos">
+          <div className="view-mode-switch" role="group" aria-label={t('files.displayMode')}>
+            <button type="button" className={filter !== null ? 'active' : ''} title={t('files.searchPlaceholder')}
+              aria-expanded={filter !== null} onClick={() => setFilter(filter === null ? '' : null)}><Search size={14} /></button>
             <button type="button" className={!isTree ? 'active' : ''} onClick={() => setFileViewMode('flat')} title={t('files.flatList')} aria-label={t('files.flatList')}>
               <List size={13} />
             </button>
@@ -1370,13 +1395,32 @@ export const FilesPanel = memo(function FilesPanel() {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
 
-      {local ? (
+      {filter !== null && (
+        <div className="file-filter">
+          <input autoFocus type="text" className="lists-search-input" value={filter}
+            placeholder={t('files.searchPlaceholder')} aria-label={t('files.searchPlaceholder')}
+            onChange={e => setFilter(e.target.value)} onKeyDown={e => {
+              if (e.key === 'Escape') { e.stopPropagation(); setFilter(null); }
+              if (e.key === 'Enter' && visibleFiles[0]) void selectFile(visibleFiles[0]);
+            }} />
+          <button className="lists-search-clear" title={t('history.clearSearch')} onClick={() => setFilter(null)}><X size={14} /></button>
+        </div>
+      )}
+
+      {totalCount === 0 && query ? (
+        <div className="workspace-empty" role="status">{t('files.noFiles')}</div>
+      ) : local && snapshot && totalCount === 0 && !snapshot.conflicted && !snapshot.inProgress ? (
+        <CleanWorkspace />
+      ) : !local && !totalCount && commitDetails ? (
+        <div className="workspace-empty">{t('files.emptyCommit')}</div>
+      ) : local ? (
         <>
           <FileGroup
             title={t('files.staged')}
             shortTitle={t('files.stagedShort')}
+            emptyMessage={snapshot ? t(snapshot.staged.length ? 'files.noFiles' : 'files.emptyStage') : undefined}
             files={staged}
             selectedId={selectedFile?.id}
             area="staged"
@@ -1388,7 +1432,7 @@ export const FilesPanel = memo(function FilesPanel() {
             onSelect={selectFile}
             onPrefetch={prefetchFile}
             onStage={handleUnstageFile}
-            onAll={handleUnstageAll}
+            onAll={query ? undefined : handleUnstageAll}
             onUnstageDir={handleUnstageDir}
             onContextMenu={handleFileContextMenu}
             onDirContextMenu={handleDirContextMenu}
@@ -1407,11 +1451,11 @@ export const FilesPanel = memo(function FilesPanel() {
             onSelect={selectFile}
             onPrefetch={prefetchFile}
             onStage={handleStageFile}
-            onAll={handleStageAll}
+            onAll={query ? undefined : handleStageAll}
             onStageDir={handleStageDir}
             onDiscardDir={handleDiscardDir}
             onDiscard={handleDiscardFile}
-            onDiscardAll={handleDiscardAll}
+            onDiscardAll={query ? undefined : handleDiscardAll}
             onContextMenu={handleFileContextMenu}
             onDirContextMenu={handleDirContextMenu}
           />

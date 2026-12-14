@@ -29,7 +29,7 @@ test.describe('fluxos do workspace', () => {
 
   for (const onlyChanges of [true, false]) test(`troca arquivos ${onlyChanges ? 'no modo compacto' : 'no modo completo'} sem esvaziar o editor`, async ({ page }) => {
     await page.goto('/?fixture=local')
-    if (!onlyChanges) await page.getByRole('button', { name: 'Só alterações' }).click()
+    if (!onlyChanges) await page.getByRole('button', { name: 'Apenas alterações' }).click()
     const host = page.locator('.monaco-host')
     await expect(host.locator('.view-lines').first()).toContainText('refreshRepository')
     await page.evaluate(async () => {

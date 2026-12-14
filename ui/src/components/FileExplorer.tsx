@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ChevronDown,
@@ -24,10 +24,11 @@ import type { Area, FileEntry, RepoFileEntry, Session } from '../lib/types';
 import { buildTree, flattenTree, getDescendantFiles } from './FilesPanel';
 import { FileContextMenu } from './FileContextMenu';
 import { DirContextMenu } from './DirContextMenu';
+import { ComfortableRows } from '../lib/preferences';
 import './Lists.css';
 
 const FLAT_ROW_HEIGHT = 36;
-const TREE_ROW_HEIGHT = 26;
+const TREE_ROW_HEIGHT = 28;
 const PER_SESSION_TREE_CACHE_LIMIT = 8;
 
 const sessionRepoFilesCache = new WeakMap<Session, Map<string, RepoFileEntry[]>>();
@@ -220,7 +221,7 @@ export const FileExplorer = memo(function FileExplorer() {
   }, [isTree, treeNodes, collapsedDirs]);
 
   const totalItemCount = isTree ? visibleTreeItems.length : filteredEntries.length;
-  const rowHeight = isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT;
+  const rowHeight = (isTree ? TREE_ROW_HEIGHT : FLAT_ROW_HEIGHT) + (useContext(ComfortableRows) ? 6 : 0);
 
   const visibleFiles = useMemo(() => {
     if (!isTree) return filteredEntries;
@@ -243,7 +244,7 @@ export const FileExplorer = memo(function FileExplorer() {
 
   useEffect(() => {
     virtualizer.measure();
-  }, [totalItemCount, isTree, virtualizer]);
+  }, [totalItemCount, rowHeight, virtualizer]);
 
   useEffect(() => {
     if (!selectedFile) return;
@@ -658,13 +659,13 @@ export const FileExplorer = memo(function FileExplorer() {
                     <div
                       key={node.id}
                       className="lists-virtual-row lists-tree-row"
-                      style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                      style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                       onContextMenu={(e) => handleDirContextMenu(e, node.name, node.fullPath, descendantFiles)}
                     >
                       <button
                         type="button"
                         className="lists-tree-dir-row"
-                        style={{ paddingLeft: `${6 + node.depth * 11}px` }}
+                        style={{ paddingLeft: `${6 + node.depth * 14}px` }}
                         onClick={() => toggleDir(node.fullPath)}
                         title={node.fullPath}
                       >
@@ -685,12 +686,12 @@ export const FileExplorer = memo(function FileExplorer() {
                   <div
                     key={file.id}
                     className="lists-virtual-row lists-tree-row"
-                    style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${TREE_ROW_HEIGHT}px` }}
+                    style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                     onContextMenu={(e) => handleFileContextMenu(e, file)}
                   >
                     <div
                       className={`lists-file-row is-tree-file-row`}
-                      style={{ paddingLeft: `${6 + node.depth * 11}px` }}
+                      style={{ paddingLeft: `${6 + node.depth * 14}px` }}
                     >
                       <button
                         type="button"
@@ -750,7 +751,7 @@ export const FileExplorer = memo(function FileExplorer() {
                 <div
                   key={file.id}
                   className="lists-virtual-row"
-                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${FLAT_ROW_HEIGHT}px` }}
+                  style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
                   onContextMenu={(e) => handleFileContextMenu(e, file)}
                 >
                   <div className="lists-file-row" style={{ paddingLeft: '8px' }}>

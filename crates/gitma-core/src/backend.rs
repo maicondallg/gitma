@@ -9,7 +9,7 @@ use crate::domain::{
     GitError, GitResult, GitService, InProgressKind, ReflogEntry, RemoteEntry, RepoFileEntry,
     RepoSnapshot,
 };
-pub use crate::domain::{GitAccountOption, RepoAuthState};
+pub use crate::domain::{BranchRefs, GitAccountOption, RepoAuthState};
 use crate::git::{diff::DEFAULT_MAX_BYTES, operations::PatchTarget, GitRepository};
 use crate::graph::layout::{layout_page, GraphLayout, LaneState};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -120,6 +120,7 @@ pub struct Snapshot {
     pub ahead: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub behind: Option<usize>,
+    pub stash_count: usize,
     pub conflicted: bool,
     pub in_progress: Option<InProgressState>,
     pub staged: Vec<FileEntry>,
@@ -261,6 +262,9 @@ pub enum Operation {
     RemoveRemote,
     SetRemoteUrl,
     FetchPrune,
+    FetchTags,
+    SwitchPrevious,
+    DeleteGoneBranch,
     Commit,
     CommitAmend,
     Fetch,
@@ -499,6 +503,7 @@ impl Backend {
             upstream: raw.upstream,
             ahead: raw.ahead,
             behind: raw.behind,
+            stash_count: raw.stash_count,
             conflicted: raw.conflicted,
             in_progress,
             staged,
@@ -668,6 +673,12 @@ impl Backend {
             stats,
             details: None,
         })
+    }
+
+    pub fn get_branches(&self, session_id: &str) -> Result<BranchRefs, AppError> {
+        let state = self.session(session_id)?;
+        let _read = state.coordinator.read().expect("coordinator lock poisoned");
+        Ok(state.repo.branch_refs()?)
     }
 
     pub fn get_remotes(
@@ -1221,6 +1232,29 @@ impl Backend {
                     .repo
                     .set_remote_url(params.name.trim(), params.url.trim())?;
             }
+            Operation::FetchTags => {
+                reject_files(file_ids)?;
+                crate::git::runner::mutate(
+                    &state.repo.context().root,
+                    &["fetch", "--all", "--tags"],
+                )?;
+            }
+            Operation::SwitchPrevious => {
+                reject_files(file_ids)?;
+                crate::git::runner::mutate(&state.repo.context().root, &["switch", "-"])?;
+            }
+            Operation::DeleteGoneBranch => {
+                reject_files(file_ids)?;
+                // Recheck under the write lock after the user confirms. Never
+                // force deletion or interpret a branch name as a tag or flag.
+                if !state.repo.branch_refs()?.gone.contains_key(message) {
+                    return Err(invalid("A lista de branches mudou. Verifique novamente."));
+                }
+                crate::git::runner::mutate(
+                    &state.repo.context().root,
+                    &["branch", "-d", "--", message],
+                )?;
+            }
             Operation::FetchPrune => {
                 reject_files(file_ids)?;
                 let remote = (!message.trim().is_empty()).then(|| message.trim());
@@ -1619,6 +1653,9 @@ impl Backend {
             Operation::RemoveRemote => "Repositório remoto removido",
             Operation::SetRemoteUrl => "URL do repositório remoto atualizada",
             Operation::FetchPrune => "Fetch com prune concluído",
+            Operation::FetchTags => "Tags atualizadas",
+            Operation::SwitchPrevious => "Branch anterior restaurada",
+            Operation::DeleteGoneBranch => "Branch local excluída",
             Operation::Commit => "Commit realizado com sucesso",
             Operation::CommitAmend => "Commit emendado com sucesso",
             Operation::Fetch => "Fetch concluído",
@@ -2075,6 +2112,7 @@ fn snapshot_fingerprint(root: &Path, snapshot: &RepoSnapshot, history_key: &str)
     hash.update(snapshot.upstream.as_deref().unwrap_or("").as_bytes());
     hash.update((snapshot.ahead.unwrap_or(0) as u64).to_le_bytes());
     hash.update((snapshot.behind.unwrap_or(0) as u64).to_le_bytes());
+    hash.update((snapshot.stash_count as u64).to_le_bytes());
     hash.update([snapshot.conflicted as u8]);
     if let Some(op) = &snapshot.in_progress {
         let kind_tag: u8 = match op.kind {

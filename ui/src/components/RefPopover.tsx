@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, GitBranch, Globe, MoreVertical, Tag } from 'lucide-react';
+import { Archive, Check, GitBranch, Globe, MoreVertical, Tag } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export interface ParsedRef {
@@ -112,14 +112,6 @@ export function RefPopover({
         className={`ref-popover-item ${ref.isHead ? 'is-active' : ''} ${
           isMenuOpen ? 'has-context-menu' : ''
         } ${extraClass}`}
-        style={
-          ref.isHead
-            ? {
-                background: laneColor,
-                color: '#ffffff',
-              }
-            : undefined
-        }
         onClick={() => {
           if (!ref.isStash && !ref.isHead) {
             onCheckoutBranch(ref.name);
@@ -141,13 +133,8 @@ export function RefPopover({
             : t('refPopover.switchTo', { name: ref.name })
         }
       >
-        {icon}
+        {ref.isHead ? <Check size={14} strokeWidth={3} aria-label={t('refPopover.currentBranch')} /> : icon}
         <span className="ref-item-name">{ref.name}</span>
-        {ref.isHead && (
-          <span className="ref-item-dot" style={{ color: laneColor }}>
-            •
-          </span>
-        )}
         <button
           type="button"
           className={`ref-item-more ${isMenuOpen ? 'is-active' : ''}`}

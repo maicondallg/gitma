@@ -1,6 +1,9 @@
-import { memo, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
+import type { Session } from '../lib/types';
 import { createHistoryRangeExtractor } from './historyRange';
+
+const scrollPositions = new WeakMap<Session, { offset: number; selectedIndex: number }>();
 
 export interface HistoryListHandle {
   scrollToIndex(index: number, options: { align: 'auto' }): void;
@@ -26,9 +29,10 @@ const HistoryRow = memo(function HistoryRow({ item, isSelected, render }: {
 // Keep scroll updates inside the viewport so they do not render the whole panel,
 // its menus, search controls and keyboard handlers on every scroll event.
 export function VirtualHistoryList({
-  ref, count, rowHeight, selectedIndex, pageKey, hasMore, loadMore, children,
+  ref, session, count, rowHeight, selectedIndex, pageKey, hasMore, loadMore, children,
 }: {
   ref: Ref<HistoryListHandle>;
+  session?: Session | null;
   count: number;
   rowHeight: number;
   selectedIndex: number;
@@ -40,8 +44,13 @@ export function VirtualHistoryList({
   const viewportRef = useRef<HTMLDivElement>(null);
   const requestedPage = useRef<string | null>(null);
   const rangeExtractor = useMemo(createHistoryRangeExtractor, []);
+  const [restored] = useState(() => {
+    const saved = session && scrollPositions.get(session);
+    return saved && saved.selectedIndex === selectedIndex && saved.offset < count * rowHeight ? saved : null;
+  });
   const virtualizer = useVirtualizer({
     count,
+    initialOffset: restored?.offset ?? 0,
     getScrollElement: () => viewportRef.current,
     estimateSize: () => rowHeight,
     rangeExtractor,
@@ -50,11 +59,23 @@ export function VirtualHistoryList({
     scrollToIndex: (index, options) => virtualizer.scrollToIndex(index, options),
   }), [virtualizer]);
 
-  // Appending a page must not scroll back to the currently selected commit.
-  useEffect(() => {
-    if (selectedIndex >= 0) virtualizer.scrollToIndex(selectedIndex, { align: 'auto' });
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    return () => {
+      if (session && viewport) scrollPositions.set(session, { offset: viewport.scrollTop, selectedIndex });
+    };
+  }, [session, selectedIndex]);
+
+  // Restore the viewport even when the selection was scrolled out of view.
+  const previousSelection = useRef(restored?.selectedIndex);
+  useLayoutEffect(() => {
+    if (selectedIndex >= 0 && previousSelection.current !== selectedIndex) {
+      virtualizer.scrollToIndex(selectedIndex, { align: 'auto' });
+    }
+    previousSelection.current = selectedIndex;
   }, [selectedIndex, virtualizer]);
 
+  useEffect(() => { virtualizer.measure(); }, [virtualizer, rowHeight]);
   const items = virtualizer.getVirtualItems();
   const lastIndex = items.at(-1)?.index ?? -1;
   useEffect(() => {

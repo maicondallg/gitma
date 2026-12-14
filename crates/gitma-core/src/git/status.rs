@@ -17,6 +17,7 @@ pub struct PorcelainV2Status {
     pub upstream: Option<String>,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
+    pub stash_count: usize,
     pub staged: Vec<ChangedFile>,
     pub unstaged: Vec<ChangedFile>,
     pub conflicted: bool,
@@ -62,6 +63,8 @@ pub fn parse_porcelain_v2_z(data: &[u8]) -> PorcelainV2Status {
                 if !trimmed.is_empty() {
                     out.upstream = Some(trimmed.to_owned());
                 }
+            } else if let Some(count) = header.strip_prefix(b"stash ") {
+                out.stash_count = String::from_utf8_lossy(count).trim().parse().unwrap_or(0);
             } else if let Some(ab) = header.strip_prefix(b"branch.ab ") {
                 let text = String::from_utf8_lossy(ab);
                 for token in text.split_whitespace() {

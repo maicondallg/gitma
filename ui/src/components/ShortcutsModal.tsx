@@ -68,6 +68,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
     {
       title: t('shortcuts.helpAndInterface'),
       shortcuts: [
+        { desc: t('app.commands'), keys: ['Ctrl', 'Shift', 'P'] },
         { desc: t('console.title'), keys: ['Ctrl', '`'] },
         { desc: t('shortcuts.viewShortcuts'), keys: ['Ctrl', '/'] },
         { desc: t('shortcuts.settingsShortcut'), keys: ['Ctrl', ','] },

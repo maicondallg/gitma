@@ -115,44 +115,12 @@ export function AccountSelector() {
           selectedId === 'auto' ? 'Automático' : selectedId === 'system' ? 'Sistema' : 'Manual'
         }\n${reasonLabel}`}
         aria-label="Selecionar conta Git/GitHub"
-        style={{
-          width: 'auto',
-          padding: '0 8px',
-          gap: '5px',
-          fontSize: '11px',
-          maxWidth: '210px',
-        }}
+        aria-expanded={!!menuPos}
       >
-        <UserCheck size={14} style={{ flexShrink: 0, color: 'var(--accent)' }} />
-        <span
-          style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            maxWidth: '130px',
-            fontWeight: 500,
-          }}
-        >
-          {displayLabel}
-        </span>
-        {selectedId === 'auto' && (
-          <span
-            style={{
-              fontSize: '9px',
-              padding: '1px 4px',
-              borderRadius: '3px',
-              background: 'var(--raised)',
-              border: '1px solid var(--border)',
-              color: 'var(--muted)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.03em',
-              flexShrink: 0,
-            }}
-          >
-            Auto
-          </span>
-        )}
-        <ChevronDown size={12} style={{ flexShrink: 0, opacity: 0.7 }} />
+        <UserCheck size={16} />
+        <span className="account-label">{displayLabel}</span>
+        {selectedId === 'auto' && <span className="account-mode">Auto</span>}
+        <ChevronDown size={14} />
       </button>
 
       {menuPos &&

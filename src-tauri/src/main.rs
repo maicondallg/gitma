@@ -206,6 +206,12 @@ async fn compare_commits(
 }
 
 #[tauri::command]
+async fn get_branches(state: State<'_, BackendState>, session_id: String) -> RpcResult<BranchRefs> {
+    let state = state.inner().clone();
+    run(move || state.get_branches(&session_id)).await
+}
+
+#[tauri::command]
 async fn get_remotes(
     state: State<'_, BackendState>,
     session_id: String,
@@ -270,6 +276,7 @@ fn main() {
             get_file_history_preview,
             get_reflog,
             compare_commits,
+            get_branches,
             get_remotes,
             get_repo_files,
             get_auth_state,

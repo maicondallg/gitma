@@ -3,6 +3,7 @@ import { Calendar, Check, Clock, Columns2, Copy, ExternalLink, FoldVertical, His
 import { getBridge } from '../lib/bridge';
 import { languageForPath, monaco } from '../lib/monaco';
 import '../lib/editorTheme';
+import { useFoldLabels } from '../lib/useFoldLabels';
 import { applyTheme, getActiveThemeId, getThemeById } from '../lib/theme';
 import { useAppStore } from '../store/app';
 import { useI18n } from '../i18n';
@@ -32,6 +33,7 @@ function HistoryDiff({ preview, path, split, onlyChanges }: { preview: Preview; 
   const models = useRef<{ original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel } | null>(null);
   const modelSource = useRef<{ version: string; path: string } | null>(null);
   const [preparing, setPreparing] = useState(false);
+  useFoldLabels(host, preview.kind === 'text');
 
   useLayoutEffect(() => {
     if (!host.current || preview.kind !== 'text') return;
@@ -45,7 +47,8 @@ function HistoryDiff({ preview, path, split, onlyChanges }: { preview: Preview; 
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       lineNumbers: 'on',
-      fontSize: 13,
+      fontSize: 14,
+      fontFamily: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
       lineHeight: 20,
       renderOverviewRuler: false,
       hideUnchangedRegions: {

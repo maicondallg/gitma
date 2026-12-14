@@ -353,7 +353,7 @@ const priority: Record<RefreshReason, number> = { watcher: 0, focus: 1, manual: 
 const NO_FILE_OPERATIONS = new Set<Operation>([
   'stageAll', 'unstageAll', 'discardAll', 'push', 'forcePushWithLease', 'fetch', 'pull',
   'switchBranch', 'createBranch', 'mergeBranch', 'mergeSquash', 'mergeAbort',
-  'deleteBranch', 'deleteRemoteBranch',
+  'deleteBranch', 'deleteRemoteBranch', 'fetchPrune', 'fetchTags', 'switchPrevious', 'deleteGoneBranch',
   'cherryPick', 'cherryPickAbort', 'cherryPickContinue',
   'stashPush', 'stashPop', 'stashApply', 'stashDrop', 'commit', 'commitAmend',
   'reset', 'revertCommit', 'createTag', 'deleteTag', 'pushTag',
@@ -388,9 +388,15 @@ function formatGitLogCommand(operation: Operation, ids: string[], messageToSend:
     case 'forcePushWithLease':
       return 'git push --force-with-lease';
     case 'fetch':
-      return 'git fetch';
+      return 'git fetch --prune';
+    case 'fetchTags':
+      return 'git fetch --all --tags';
+    case 'switchPrevious':
+      return 'git switch -';
+    case 'deleteGoneBranch':
+      return `git branch -d -- ${messageToSend}`;
     case 'fetchPrune':
-      return messageToSend ? `git fetch --prune ${messageToSend}` : 'git fetch --prune';
+      return messageToSend ? `git fetch --prune ${messageToSend}` : 'git fetch --prune --all';
     case 'commit':
       return `git commit -m "${messageToSend.replace(/"/g, '\\"')}"`;
     case 'commitAmend':
@@ -425,7 +431,7 @@ function formatGitLogCommand(operation: Operation, ids: string[], messageToSend:
     case 'stashDrop':
       return 'git stash drop';
     case 'switchBranch':
-      return `git switch ${messageToSend}`;
+      return `git switch ${messageToSend.replace(/^refs\/(heads|remotes)\//, '')}`;
     case 'createBranch': {
       try {
         const parsed = JSON.parse(messageToSend);
@@ -594,7 +600,17 @@ export const useAppStore = create<AppState>((set, get) => {
     } catch (error) {
       const current = get();
       if (token === selectionToken && context === contextToken && current.session?.sessionId === state.session.sessionId && sameFile(current.selectedFile, file)) {
-        set({ notice: asError(error) });
+        const notice = asError(error);
+        // A failed background refresh must keep the last usable diff.
+        if (current.preview?.fileId === file.id && current.preview.kind !== 'missing') {
+          set({ notice });
+          return;
+        }
+        set({ notice, preview: {
+          sessionId: state.session.sessionId, requestId, fileId: file.id,
+          kind: 'missing', version: 'missing-' + requestId,
+          original: '', modified: '', message: notice.message,
+        } });
       }
     }
   }
@@ -1683,7 +1699,7 @@ export const useAppStore = create<AppState>((set, get) => {
         current.selectedFile &&
         current.selectedFile.id === file.id &&
         current.selectedFile.area === file.area &&
-        current.preview
+        current.preview && current.preview.kind !== 'missing'
       ) {
         return;
       }

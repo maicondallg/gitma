@@ -317,9 +317,9 @@ describe('Phase 3 Features', () => {
       const diff = vi.mocked(monaco.editor.createDiffEditor).mock.results.at(-1)?.value;
       expect(within(screen.getByRole('group', { name: 'Layout do diff' }))
         .getAllByRole('button').map((button) => button.textContent)).toEqual([
-        'Só alterações', 'Unificado', 'Lado a lado',
+        'Apenas alterações', 'Unificado', 'Lado a lado',
       ]);
-      const onlyChanges = screen.getByRole('button', { name: 'Só alterações' });
+      const onlyChanges = screen.getByRole('button', { name: 'Apenas alterações' });
       const modelCount = vi.mocked(monaco.editor.createModel).mock.calls.length;
 
       fireEvent.click(onlyChanges);
@@ -394,7 +394,7 @@ describe('Phase 3 Features', () => {
         return { dispose: vi.fn() };
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Só alterações' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apenas alterações' }));
       expect(host.style.visibility).toBe('hidden');
       expect(container.querySelector('.file-history-diff-preparing')).toBeInTheDocument();
       expect(vi.mocked(diff.setModel).mock.lastCall?.[0]).toBeNull();

@@ -13,6 +13,12 @@ pub struct DiffHunk {
     pub patch: String,
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct BranchRefs {
+    pub refs: Vec<String>,
+    pub gone: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoContext {
     pub root: PathBuf,
@@ -191,6 +197,7 @@ pub struct RepoSnapshot {
     pub upstream: Option<String>,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
+    pub stash_count: usize,
     pub staged: Vec<ChangedFile>,
     pub unstaged: Vec<ChangedFile>,
     pub conflicted: bool,

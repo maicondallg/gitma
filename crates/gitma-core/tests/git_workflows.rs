@@ -434,6 +434,7 @@ fn stash_operations_push_pop_apply_drop() {
 
     // Drop stash
     repo.stash_drop(None).unwrap();
+    assert_eq!(repo.snapshot().unwrap().stash_count, 0);
 }
 
 #[test]
@@ -449,6 +450,8 @@ fn multiple_stashes_on_same_commit_are_all_visible_and_droppable() {
     // Second stash on the same commit
     std::fs::write(local.path().join("file.txt"), "stash 2 content\n").unwrap();
     repo.stash_push(Some("stash 2"), false).unwrap();
+
+    assert_eq!(repo.snapshot().unwrap().stash_count, 2);
 
     // History should contain both stashes with stash@{0} and stash@{1}
     let hist = repo.history(0, 50).unwrap();
@@ -553,6 +556,29 @@ fn delete_remote_branch_works() {
 }
 
 #[test]
+fn branch_list_distinguishes_missing_upstream_from_unpublished() {
+    let dir = repository();
+    commit_file(dir.path(), "base.txt", "v1\n", "initial");
+    git(dir.path(), &["remote", "add", "origin", "."]);
+    git(dir.path(), &["branch", "unpublished"]);
+    git(dir.path(), &["branch", "published"]);
+    git(dir.path(), &["config", "branch.published.remote", "origin"]);
+    git(
+        dir.path(),
+        &["config", "branch.published.merge", "refs/heads/feature/old"],
+    );
+    let repo = GitRepository::open(dir.path()).unwrap();
+    let refs = repo.branch_refs().unwrap();
+    assert_eq!(refs.gone.len(), 1);
+    assert_eq!(refs.gone["published"], "origin/feature/old");
+    git(
+        dir.path(),
+        &["update-ref", "refs/remotes/origin/feature/old", "HEAD"],
+    );
+    assert!(repo.branch_refs().unwrap().gone.is_empty());
+}
+
+#[test]
 fn checkout_remote_branch_creates_local_branch_with_tracking() {
     let remote = TempDir::new().unwrap();
     assert_success(
@@ -601,18 +627,21 @@ fn checkout_remote_branch_creates_local_branch_with_tracking() {
         Some("remote-feat")
     );
 
-    // Checkout remote branch origin/remote-feat
-    repo.checkout_branch("origin/remote-feat").unwrap();
+    let refs = repo.branch_refs().unwrap().refs;
+    assert!(refs.iter().any(|r| r == "refs/remotes/origin/remote-feat"));
+    assert!(!refs.iter().any(|r| r == "refs/remotes/origin/HEAD"));
+    let initial = refs.iter().find(|r| r.starts_with("refs/heads/")).unwrap();
+    repo.checkout_branch("refs/remotes/origin/remote-feat")
+        .unwrap();
 
     // Must be on local branch remote-feat (NOT detached HEAD!)
     let snap = repo.snapshot().unwrap();
     assert_eq!(snap.branch.as_deref(), Some("remote-feat"));
+    assert_eq!(snap.upstream.as_deref(), Some("origin/remote-feat"));
     assert!(client_dir.path().join("feat.txt").exists());
 
     // Switch away and checkout again (when local branch already exists)
-    repo.checkout_branch("master")
-        .or_else(|_| repo.checkout_branch("main"))
-        .unwrap();
+    repo.checkout_branch(initial).unwrap();
     assert_ne!(
         repo.snapshot().unwrap().branch.as_deref(),
         Some("remote-feat")

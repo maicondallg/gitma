@@ -1,10 +1,11 @@
 import { monaco } from './monaco';
-import { registerEditorThemeApplier } from './theme';
+import { editorBackground, registerEditorThemeApplier } from './theme';
 import type { ThemeDefinition } from './types';
 
 export function applyMonacoTheme(theme: ThemeDefinition) {
   if (!theme?.colors) return;
   const colors = theme.colors;
+  const editor = editorBackground(theme);
   const isLight = theme.type === 'light';
   const name = `gitma-theme-${theme.id}`;
 
@@ -13,13 +14,19 @@ export function applyMonacoTheme(theme: ThemeDefinition) {
     inherit: true,
     rules: [],
     colors: {
-      'editor.background': colors.bg,
-      'editorGutter.background': colors.bg,
-      'editor.lineHighlightBackground': isLight ? '#f0f3f6' : colors.surface,
+      'editor.background': editor,
+      'editor.foreground': colors.text,
+      'editorLineNumber.foreground': theme.id === 'gitma-dark' ? '#a1a9b8' : colors.muted,
+      'editorLineNumber.activeForeground': colors.accent,
+      'editor.selectionBackground': colors.selected,
+      'diffEditor.unchangedRegionBackground': colors.surface,
+      'diffEditor.unchangedRegionForeground': colors.accent,
+      'editorGutter.background': editor,
+      'editor.lineHighlightBackground': colors.surface,
       'diffEditor.insertedLineBackground': isLight ? '#2ea04314' : '#2ea04318',
       'diffEditor.removedLineBackground': isLight ? '#cf222e14' : '#f8514918',
-      'diffEditor.insertedTextBackground': isLight ? '#2ea04330' : '#2ea04338',
-      'diffEditor.removedTextBackground': isLight ? '#cf222e30' : '#f8514938',
+      'diffEditor.insertedTextBackground': isLight ? '#2ea04344' : '#2ea04366',
+      'diffEditor.removedTextBackground': isLight ? '#cf222e44' : '#f8514955',
       'diffEditor.insertedTextBorder': '#00000000',
       'diffEditor.removedTextBorder': '#00000000',
       'diffEditorGutter.insertedLineBackground': isLight ? '#2ea04320' : '#2ea04328',

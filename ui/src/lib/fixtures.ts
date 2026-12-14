@@ -17,7 +17,7 @@ const graphRows: GraphRow[] = commits.map((commit, row) => ({
   commit, row, lane: row === 2 ? 1 : 0,
   parentLanes: row === 1 ? [0, 1] : row === 2 ? [0] : row === 5 ? [] : [0],
   connections: row === 1 ? [{ from: 0, to: 0 }, { from: 0, to: 1 }] : row === 2 ? [{ from: 1, to: 0 }] : row === 5 ? [] : [{ from: 0, to: 0 }],
-  activeLanes: row === 2 ? [0, 1] : [0],
+  activeLanes: row === 1 || row === 2 ? [0, 1] : [0],
 }));
 const original = `import { repository } from './git';\n\nexport async function refreshRepository() {\n  const selected = state.selectedFile;\n  state.preview = null;\n  state.notice = null;\n  const snapshot = await repository.snapshot();\n  state.snapshot = snapshot;\n  state.selectedFile = selected;\n}\n`;
 const modified = `import { repository } from './git';\n\nexport async function refreshRepository() {\n  const selected = state.selectedFile;\n  const snapshot = await repository.snapshot();\n  if (snapshot.revision !== state.snapshot?.revision) {\n    state.snapshot = snapshot;\n  }\n  state.selectedFile = selected;\n  await revalidatePreview(selected);\n}\n`;
@@ -89,6 +89,10 @@ export function createFixtureAdapter(name = 'local'): BridgeAdapter {
       return { sessionId: `session-${repoName}`, name: repoName, root };
     },
     closeRepository: async () => { listener = null; },
+    getBranches: async () => ({
+      refs: ['refs/heads/main', 'refs/heads/feature/diff', 'refs/remotes/origin/main', 'refs/remotes/origin/feature/search'],
+      gone: { 'feature/diff': 'origin/feature/diff' },
+    }),
     getSnapshot: async (_sessionId, requestId): Promise<Snapshot> => ({
       sessionId,
       requestId,

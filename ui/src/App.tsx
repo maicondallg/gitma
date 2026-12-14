@@ -1,22 +1,20 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Archive,
   ArrowDownToLine,
   CheckCircle2,
-  Columns2,
   Download,
-  FoldVertical,
-  GitBranch,
   GitBranchPlus,
-  Globe,
+  ExternalLink,
+  Ellipsis,
+  Logs,
   HelpCircle,
-  History,
-  Maximize2,
-  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Command,
   RefreshCw,
-  Rows3,
   Settings,
   ShieldAlert,
   Tag,
@@ -25,6 +23,15 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelGroupHandle } from 'react-resizable-panels';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ComfortableRows, usePreference } from './lib/preferences';
+import { NotificationHistory } from './components/NotificationHistory';
+import { CommandPalette } from './components/CommandPalette';
+import { KeyboardTooltip } from './components/KeyboardTooltip';
+import { BranchSelector } from './components/BranchSelector';
+import { EmptyDiff, headCommit } from './components/WorkspaceEmpty';
+import { confirmDialog } from './lib/bridge';
 import { CommitForm } from './components/CommitForm';
 import { FilesPanel } from './components/FilesPanel';
 import { GraphPanel } from './components/GraphPanel';
@@ -55,10 +62,11 @@ function LoadOnFirstOpen({ open, children }: { open: boolean; children: ReactNod
   return loaded ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
-function savedLayout(): number[] | null {
+function savedLayout(key: string): number[] | null {
   try {
-    const raw = localStorage.getItem(LAYOUT_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const layout = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(layout) && layout.length === 3 && layout.every(n => Number.isFinite(n) && n >= 0)
+      && layout[0] > 0 && Math.abs(layout[0] + layout[1] + layout[2] - 100) < 0.01 ? layout : null;
   } catch {
     return null;
   }
@@ -72,6 +80,9 @@ export default function App() {
   const session = useAppStore((s) => s.session);
   const hasSnapshot = useAppStore((s) => s.snapshot !== null);
   const branch = useAppStore((s) => s.snapshot?.branch ?? null);
+  const ahead = useAppStore((s) => s.snapshot?.ahead ?? 0);
+  const stashCount = useAppStore((s) => s.snapshot?.stashCount ?? 0);
+  const behind = useAppStore((s) => s.snapshot?.behind ?? 0);
   const upstream = useAppStore((s) => s.snapshot?.upstream ?? null);
   const notice = useAppStore((s) => s.notice);
   const refreshing = useAppStore((s) => s.refreshing);
@@ -84,10 +95,19 @@ export default function App() {
   const setExpandedDiff = useAppStore((s) => s.setExpandedDiff);
   const diffMode = useAppStore((s) => s.diffMode);
   const setDiffMode = useAppStore((s) => s.setDiffMode);
-  const compactDiff = useAppStore((s) => s.compactDiff);
-  const setCompactDiff = useAppStore((s) => s.setCompactDiff);
-  const blameOpen = useAppStore((s) => s.blameOpen);
-  const setBlameOpen = useAppStore((s) => s.setBlameOpen);
+  const [historyFocus, setHistoryFocus] = useState(false);
+  const focused = historyFocus || expandedDiff;
+  const historyForPublish = useAppStore(s => !s.snapshot?.upstream ? s.history : null);
+  const origin = useAppStore(s => s.remotes?.some(remote => remote.name === 'origin'));
+  const canPublish = useMemo(() => Boolean(branch && historyForPublish &&
+    headCommit(historyForPublish, branch) && (origin || historyForPublish.rows.some(row =>
+      row.commit.refs.some(ref => ref.startsWith('origin/'))))), [branch, historyForPublish, origin]);
+  const publish = async () => {
+    if (!branch || !await confirmDialog(t('app.publishAsk', { branch }), t('app.publish'))) return;
+    const current = useAppStore.getState();
+    if (current.session?.sessionId === session?.sessionId && current.snapshot?.branch === branch &&
+        !current.snapshot.upstream && !current.operation) void runOperation('push');
+  };
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const closeSettings = useAppStore((s) => s.closeSettings);
   const toggleSettings = useAppStore((s) => s.toggleSettings);
@@ -109,38 +129,108 @@ export default function App() {
   }, [hasActiveDiffTarget, diffMounted]);
   const { t } = useI18n();
 
-  const [initialLayout] = useState(savedLayout);
+  const [comfortable, setComfortable] = usePreference('comfortable');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [integrateTabs, setIntegrateTabs] = usePreference('integrate-tabs');
+  const [customTitle, setCustomTitle] = useState(false);
+  useEffect(() => {
+    if (!isTauri() || integrateTabs === customTitle) return;
+    const nativeWindow = getCurrentWindow();
+    nativeWindow.setDecorations(!integrateTabs)
+      .then(() => setCustomTitle(integrateTabs))
+      .catch(error => {
+        setIntegrateTabs(customTitle);
+        useAppStore.setState({ notice: { category: 'validation', message: String(error) } });
+      });
+  }, [integrateTabs, customTitle]);
+  const [width, setWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const resize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  // react-resizable-panels v2 uses percentages, excluding the two handles.
+  const available = Math.max(width, 880) - 2;
+  const minHistory = Math.min(320, available * 0.34) / available * 100;
+  const minFiles = 238 / available * 100;
+  const minDiff = Math.min(380, available * 0.38) / available * 100;
+  const [initialLayouts] = useState(() => {
+    const unified = savedLayout(LAYOUT_KEY) ?? [36, 20, 44];
+    const history = Math.min(unified[0], Math.max(minHistory, 100 - unified[1] - 55));
+    const split = savedLayout(LAYOUT_KEY + ':split') ?? [history, unified[1], 100 - history - unified[1]];
+    return { unified, split };
+  });
+  const layouts = useRef(initialLayouts);
+  const initialLayout = layouts.current[diffMode];
+  const [filesHidden, setFilesHidden] = useState(initialLayout[1] === 0);
+  const lastFilesWidth = useRef(initialLayout[1] || 20);
   const [showNewBranchModal, setShowNewBranchModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showStashModal, setShowStashModal] = useState(false);
   const [pushMenu, setPushMenu] = useState<{ x: number; y: number } | null>(null);
   const [stashMenu, setStashMenu] = useState<{ x: number; y: number } | null>(null);
   const workspaceRef = useRef<ImperativePanelGroupHandle>(null);
-  const normalLayoutRef = useRef<number[] | null>(null);
+  // The panel library also emits onLayout for constraints and on mount.
+  // Only user-initiated changes should replace saved widths.
+  const sizing = useRef(false);
+  const handleProps = {
+    title: t('app.resetHint'),
+    onDragging: (dragging: boolean) => { sizing.current = dragging; },
+    onKeyDownCapture: () => { sizing.current = true; },
+    onKeyUp: () => { sizing.current = false; },
+    onBlur: () => { sizing.current = false; },
+  };
   const switchingLayoutRef = useRef(false);
-  const layoutSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const layoutMode = useRef(diffMode);
+  const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
-    return () => {
-      if (layoutSaveTimerRef.current) clearTimeout(layoutSaveTimerRef.current);
-    };
+    const timers = saveTimers.current;
+    return () => timers.forEach(timer => clearTimeout(timer));
   }, []);
+  const saveLayout = (key: string, layout: number[]) => {
+    clearTimeout(saveTimers.current.get(key));
+    saveTimers.current.set(key, setTimeout(() => {
+      try { localStorage.setItem(key, JSON.stringify(layout)); } catch {}
+      saveTimers.current.delete(key);
+    }, 150));
+  };
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current;
-    if (!workspace || activeTabId === 'home' || !session) return;
-
+    if (!workspace || workspace.getLayout().length !== 3) return;
     switchingLayoutRef.current = true;
+    layoutMode.current = diffMode;
+    const normal = layouts.current[diffMode];
+    const files = Math.min(100 - minDiff, Math.max(minFiles, normal[1] || lastFilesWidth.current));
+    workspace.setLayout(expandedDiff ? [0, files, 100 - files] : historyFocus ? [100, 0, 0] : normal);
+    setFilesHidden(workspace.getLayout()[1] === 0);
+    switchingLayoutRef.current = false;
+  }, [expandedDiff, historyFocus, diffMode, activeTabId, layouts, minFiles, minDiff]);
+
+  const resetLayout = () => {
+    if (historyFocus) return;
     if (expandedDiff) {
-      const layout = workspace.getLayout();
-      if (layout.length === 3 && layout[0] > 0) normalLayoutRef.current = layout;
-      workspace.setLayout([0, 20, 80]);
-    } else if (normalLayoutRef.current) {
-      workspace.setLayout(normalLayoutRef.current);
+      const files = Math.max(minFiles, 20);
+      workspaceRef.current?.setLayout([0, files, 100 - files]);
+      return;
     }
-    const frame = requestAnimationFrame(() => { switchingLayoutRef.current = false; });
-    return () => cancelAnimationFrame(frame);
-  }, [expandedDiff, activeTabId, session?.sessionId]);
+    lastFilesWidth.current = 20;
+    sizing.current = true;
+    workspaceRef.current?.setLayout(diffMode === 'split' ? [25, 20, 55] : [36, 20, 44]);
+    sizing.current = false;
+  };
+
+  const toggleFiles = () => {
+    const workspace = workspaceRef.current;
+    if (!workspace || focused) return;
+    const [, files, diff] = workspace.getLayout();
+    if (files) lastFilesWidth.current = files;
+    const next = files ? 0 : Math.max(minFiles, lastFilesWidth.current);
+    const remaining = Math.max(minDiff, files + diff - next);
+    sizing.current = true;
+    workspace.setLayout([100 - next - remaining, next, remaining]);
+    sizing.current = false;
+  };
 
   useEffect(() => {
     if (!pushMenu && !stashMenu) return;
@@ -176,6 +266,13 @@ export default function App() {
       void refresh('focus');
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        setPaletteOpen(v => !v);
+        return;
+      }
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === 'F1') {
         event.preventDefault();
         setShowShortcutsModal((v) => !v);
@@ -187,6 +284,11 @@ export default function App() {
         if (store.expandedDiff) {
           event.preventDefault();
           store.setExpandedDiff(false);
+          return;
+        }
+        if (historyFocus) {
+          event.preventDefault();
+          setHistoryFocus(false);
           return;
         }
         if (store.isConsoleOpen) {
@@ -268,12 +370,35 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('keydown', onKey);
     };
-  }, []);
+  }, [historyFocus]);
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-density={comfortable ? 'comfortable' : 'compact'}>
+      <KeyboardTooltip />
+      {paletteOpen && (
+        <CommandPalette onClose={() => setPaletteOpen(false)} commands={[
+          { label: t('home.openShortcut'), shortcut: 'Ctrl+O', run: () => void useAppStore.getState().openRepository() },
+          ...(isTauri() ? [{
+            label: t(integrateTabs ? 'app.nativeTitle' : 'app.integrateTabs'),
+            run: () => setIntegrateTabs(!integrateTabs),
+          }] : []),
+          { label: t('home.settings'), shortcut: 'Ctrl+,', run: toggleSettings },
+          { label: t('home.usefulShortcuts'), shortcut: 'F1', run: () => setShowShortcutsModal(true) },
+          { label: t(comfortable ? 'app.compact' : 'app.comfortable'), run: () => setComfortable(!comfortable) },
+          ...(session && activeTabId !== 'home' ? [
+            { label: t('home.refreshShortcut'), shortcut: 'Ctrl+R', run: () => void refresh('manual') },
+            { label: t('toolbar.newBranch'), shortcut: 'Ctrl+B', run: () => setShowNewBranchModal(true) },
+            { label: t('console.toggleButton'), run: toggleConsole },
+            { label: t(expandedDiff ? 'diff.restoreDiff' : 'diff.expandDiff'), run: () => { setHistoryFocus(false); setExpandedDiff(!expandedDiff); } },
+            { label: t(historyFocus ? 'app.restoreHistory' : 'app.focusHistory'), run: () => { setExpandedDiff(false); setHistoryFocus(!historyFocus); } },
+            ...(!focused ? [{ label: t('app.resetLayout'), run: resetLayout }] : []),
+            { label: t(diffMode === 'split' ? 'diff.unified' : 'diff.split'), run: () => setDiffMode(diffMode === 'split' ? 'unified' : 'split') },
+            ...(!focused ? [{ label: t(filesHidden ? 'files.show' : 'files.hide'), run: toggleFiles }] : []),
+          ] : []),
+        ]} />
+      )}
       {/* Barra Superior Horizontal de Abas */}
-      <TabBar />
+      <TabBar customTitle={customTitle} />
 
       {activeTabId === 'home' || !session ? (
         <HomeTab />
@@ -281,20 +406,11 @@ export default function App() {
         <>
           <header className="app-toolbar">
             <div className="toolbar-left">
-              <strong className="repo-name">{session.name}</strong>
-              {branch ? (
-                <span className="branch-badge" title={t('toolbar.currentBranchCheckedOut')}>
-                  <GitBranch size={13} />
-                  <span>{branch}</span>
-                  <span className="branch-badge-dot">•</span>
-                </span>
-              ) : hasSnapshot ? (
-                <span className="branch-badge branch-badge-detached" title={t('toolbar.detachedHead')}>
-                  <GitBranch size={13} />
-                  <span>HEAD ({t('toolbar.detached')})</span>
-                  <span className="branch-badge-dot">•</span>
-                </span>
-              ) : null}
+              <strong className="repo-name" title={session.name + "\n" + session.root}>{session.name}</strong>
+              {hasSnapshot && (
+                <BranchSelector key={session.sessionId + ':' + branch} sessionId={session.sessionId}
+                  branch={branch} create={() => setShowNewBranchModal(true)} />
+              )}
             </div>
 
             <div className="toolbar-actions toolbar-center">
@@ -304,19 +420,22 @@ export default function App() {
                   className="sync-button"
                   onClick={() => void runOperation('fetch')}
                   disabled={!!operation}
+                  aria-label={t('toolbar.fetch')}
                   title={t('toolbar.fetchTitle')}
                 >
-                  <ArrowDownToLine size={14} />
+                  <ArrowDownToLine size={16} />
                   <span>{t('toolbar.fetch')}</span>
                 </button>
                 <button
                   className="sync-button"
                   onClick={() => void runOperation('pull')}
                   disabled={!!operation}
+                  aria-label={t('toolbar.pull')}
                   title={t('toolbar.pullTitle')}
                 >
-                  <Download size={14} />
+                  <Download size={16} />
                   <span>{t('toolbar.pull')}</span>
+                  {behind > 0 && <span className="sync-count">↓{behind}</span>}
                 </button>
                 <button
                   className="sync-button"
@@ -328,14 +447,14 @@ export default function App() {
                     setPushMenu({ x: e.clientX, y: e.clientY });
                   }}
                   disabled={!!operation}
+                  aria-label={t('toolbar.push')}
                   title={t('toolbar.pushTitle')}
                 >
-                  <Upload size={14} />
+                  <Upload size={16} />
                   <span>{t('toolbar.push')}</span>
+                  {ahead > 0 && <span className="sync-count">↑{ahead}</span>}
                 </button>
               </div>
-
-              <div className="toolbar-divider" />
 
               {/* Grupo 2: Branches e Stash */}
               <div className="toolbar-group" role="group" aria-label={t('toolbar.localMgmt')}>
@@ -343,9 +462,10 @@ export default function App() {
                   className="sync-button"
                   onClick={() => setShowNewBranchModal(true)}
                   disabled={!!operation}
+                  aria-label={t('toolbar.newBranch')}
                   title={t('toolbar.newBranchTitle')}
                 >
-                  <GitBranchPlus size={14} />
+                  <GitBranchPlus size={16} />
                   <span>{t('toolbar.newBranch')}</span>
                 </button>
                 <button
@@ -357,14 +477,14 @@ export default function App() {
                     setStashMenu(stashMenu ? null : { x: rect.left, y: rect.bottom });
                   }}
                   disabled={!!operation}
+                  aria-label={t('toolbar.stash')}
                   title={t('toolbar.stashTitle')}
                 >
-                  <Archive size={14} />
+                  <Archive size={16} />
                   <span>{t('toolbar.stash')}</span>
+                  {stashCount > 0 && <span className="stash-count">{stashCount}</span>}
                 </button>
               </div>
-
-              <div className="toolbar-divider" />
 
               {/* Grupo 3: Recarregar */}
               <div className="toolbar-group" role="group" aria-label={t('toolbar.refresh')}>
@@ -374,36 +494,56 @@ export default function App() {
                   disabled={refreshing}
                   title={t('toolbar.refreshTitle')}
                 >
-                  <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+                  <RefreshCw size={16} className={refreshing ? 'spin' : ''} />
                 </button>
               </div>
             </div>
 
             <div className="toolbar-right">
-              {openInBrowser && (
-                <button
-                  type="button"
-                  className="sync-button"
-                  onClick={() => void openInBrowser({ branch })}
-                  disabled={!!operation}
-                  title={t('toolbar.openInBrowserTitle', { branch: branch ?? 'HEAD' })}
-                  aria-label={t('toolbar.openInBrowser')}
-                >
-                  <Globe size={14} />
-                  <span>{t('toolbar.openInBrowser')}</span>
+              {!focused && (
+                <button className="icon-button" onClick={toggleFiles} aria-expanded={!filesHidden}
+                  title={t(filesHidden ? 'files.show' : 'files.hide')}>
+                  {filesHidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
                 </button>
               )}
-              <button
-                type="button"
-                className={`sync-button ${isConsoleOpen ? 'active' : ''}`}
-                onClick={toggleConsole}
-                title={`${t('console.toggleTitle')} (Ctrl+\`)`}
-                aria-label={t('console.title')}
-              >
-                <SquareTerminal size={14} />
-                <span>{t('console.toggleButton')}</span>
-              </button>
-              <TerminalButton />
+              {width < 1010 && (
+                <button className="icon-button" popoverTarget="toolbar-tools"
+                  title={t('toolbar.tools')} aria-label={t('toolbar.tools')}>
+                  <Ellipsis size={16} />
+                </button>
+              )}
+              <div key={width < 1010 ? 'popup' : 'inline'} id="toolbar-tools" className="toolbar-tools"
+                popover={width < 1010 ? 'auto' : undefined}
+                onClick={e => {
+                  if (e.currentTarget.hasAttribute('popover') && (e.target as Element).closest('button')) {
+                    e.currentTarget.hidePopover();
+                  }
+                }}>
+                {openInBrowser && (
+                  <button
+                    type="button"
+                    className="sync-button"
+                    onClick={() => void openInBrowser({ branch })}
+                    disabled={!!operation}
+                    title={t('toolbar.openInBrowserTitle', { branch: branch ?? 'HEAD' })}
+                    aria-label={t('toolbar.openInBrowser')}
+                  >
+                    <ExternalLink size={16} />
+                    <span>{t('toolbar.browser')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`sync-button ${isConsoleOpen ? 'active' : ''}`}
+                  onClick={toggleConsole}
+                  title={`${t('console.toggleTitle')} (Ctrl+\`)`}
+                  aria-label={t('console.title')}
+                >
+                  <Logs size={16} />
+                  <span>{t('toolbar.console')}</span>
+                </button>
+                <TerminalButton />
+              </div>
             </div>
 
             {stashMenu &&
@@ -583,103 +723,37 @@ export default function App() {
             ref={workspaceRef}
             direction="horizontal"
             onLayout={(layout) => {
-              if (!expandedDiff && !switchingLayoutRef.current && layout.length === 3) {
-                normalLayoutRef.current = layout;
-                if (layoutSaveTimerRef.current) clearTimeout(layoutSaveTimerRef.current);
-                layoutSaveTimerRef.current = setTimeout(() => {
-                  layoutSaveTimerRef.current = null;
-                  try {
-                    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
-                  } catch {}
-                }, 150);
-              }
+              if (focused || switchingLayoutRef.current || layoutMode.current !== diffMode || layout.length !== 3 || !layout[0] || !layout[2]) return;
+              setFilesHidden(layout[1] === 0);
+              if (!sizing.current) return;
+              layouts.current[diffMode] = layout;
+              saveLayout(diffMode === 'split' ? LAYOUT_KEY + ':split' : LAYOUT_KEY, layout);
             }}
             className="workspace"
           >
-            <Panel defaultSize={initialLayout?.[0] ?? 45} minSize={20} collapsible={expandedDiff}>
-              <GraphPanel />
+            <Panel defaultSize={initialLayout[0]} minSize={minHistory} collapsible={expandedDiff} inert={expandedDiff}>
+              <ComfortableRows.Provider value={comfortable}><GraphPanel expanded={historyFocus} onExpand={() => setHistoryFocus(!historyFocus)} /></ComfortableRows.Provider>
             </Panel>
-            <PanelResizeHandle className={`resize-handle ${expandedDiff ? 'is-hidden' : ''}`} />
+            <PanelResizeHandle {...handleProps} disabled={focused} onDoubleClick={resetLayout} className={`resize-handle ${focused ? 'is-hidden' : ''}`} />
             <Panel
-              defaultSize={initialLayout?.[1] ?? 20}
-              minSize={12}
-              maxSize={expandedDiff ? 35 : undefined}
+              defaultSize={initialLayout[1]}
+              minSize={minFiles}
+              inert={historyFocus || filesHidden}
+              collapsible={!expandedDiff}
             >
               <aside className="files-column">
-                <FilesPanel />
-                {filesTab !== 'explorer' && <CommitForm />}
+                <ComfortableRows.Provider value={comfortable}><FilesPanel /></ComfortableRows.Provider>
+                {filesTab !== 'explorer' && <CommitForm key={session.sessionId} />}
               </aside>
             </Panel>
-            <PanelResizeHandle className="resize-handle" />
-            <Panel defaultSize={initialLayout?.[2] ?? 35} minSize={26}>
+            <PanelResizeHandle {...handleProps} disabled={historyFocus || filesHidden} onDoubleClick={resetLayout} className={`resize-handle ${historyFocus || filesHidden ? 'is-hidden' : ''}`} />
+            <Panel defaultSize={initialLayout[2]} minSize={minDiff} collapsible={historyFocus} inert={historyFocus}>
               {diffMounted || hasActiveDiffTarget ? (
                 <Suspense fallback={<div className="diff-panel-loading" aria-busy="true" />}>
                   <DiffPanel />
                 </Suspense>
               ) : (
-                <section className="diff-panel" aria-label="Diff">
-                  <header className="panel-header diff-header">
-                    <span className="path-label" title={t('diff.selectFile')}>
-                      <bdo dir="ltr">{t('diff.selectFile')}</bdo>
-                    </span>
-                    <div className="mode-switch" role="group" aria-label="Layout do diff">
-                      <button
-                        type="button"
-                        className={blameOpen ? 'active' : ''}
-                        onClick={() => setBlameOpen(!blameOpen)}
-                        title={blameOpen ? t('diff.blameActive') : t('diff.toggleBlame')}
-                        aria-pressed={blameOpen}
-                      >
-                        <History size={14} />
-                        <span>{t('diff.toggleBlame')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={compactDiff ? 'active' : ''}
-                        onClick={() => setCompactDiff(!compactDiff)}
-                        title={compactDiff ? t('diff.compactDiffActive') : t('diff.compactDiffInactive')}
-                        aria-pressed={compactDiff}
-                      >
-                        <FoldVertical size={14} />
-                        <span>{t('diff.onlyChanges')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={diffMode === 'unified' ? 'active' : ''}
-                        onClick={() => setDiffMode('unified')}
-                        title={t('diff.unified')}
-                        aria-pressed={diffMode === 'unified'}
-                      >
-                        <Rows3 size={14} />
-                        <span>{t('diff.unified')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={diffMode === 'split' ? 'active' : ''}
-                        onClick={() => setDiffMode('split')}
-                        title={t('diff.split')}
-                        aria-pressed={diffMode === 'split'}
-                      >
-                        <Columns2 size={14} />
-                        <span>{t('diff.split')}</span>
-                      </button>
-                      <div className="diff-toolbar-separator" />
-                      <button
-                        type="button"
-                        className={`diff-expand-btn ${expandedDiff ? 'active' : ''}`}
-                        onClick={() => setExpandedDiff(!expandedDiff)}
-                        title={expandedDiff ? t('diff.restoreDiff') : t('diff.expandDiff')}
-                        aria-label={expandedDiff ? t('diff.restoreDiff') : t('diff.expandDiff')}
-                        aria-pressed={expandedDiff}
-                      >
-                        {expandedDiff ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                      </button>
-                    </div>
-                  </header>
-                  <div className="diff-body">
-                    <div className="empty-state">{t('diff.selectFile')}</div>
-                  </div>
-                </section>
+                <EmptyDiff />
               )}
             </Panel>
           </PanelGroup>
@@ -695,7 +769,11 @@ export default function App() {
       {/* Footer Fixo com status, upstream e botões */}
       <footer className="app-footer">
         <div className="footer-left">
-          <span>
+          <button type="button" className="footer-help-btn command-palette-button" title={t('app.commands') + ' (Ctrl+Shift+P)'} onClick={() => setPaletteOpen(true)}>
+            <Command size={14} />
+          </button>
+          {(operation || refreshing) && <RefreshCw size={13} className="spin" />}
+          <span role="status">
             {operation
               ? t(`operations.${operation}`)
               : refreshing
@@ -716,8 +794,9 @@ export default function App() {
         </div>
 
         <div className="footer-right">
-          <span>
-            {session && upstream
+          <NotificationHistory />
+          <span className={session && hasSnapshot && !upstream ? 'upstream-missing' : 'tracking'} title={upstream ?? undefined}>
+            {session && !hasSnapshot ? t('app.updating') : session && upstream
               ? t('app.tracking', { upstream })
               : session
               ? t('app.noUpstream')
@@ -725,6 +804,9 @@ export default function App() {
               ? t('app.tabsOpen', { count: tabCount })
               : t('app.home')}
           </span>
+          {canPublish && <button className="publish-button" disabled={!!operation} onClick={() => void publish()}>
+            <Upload size={13} />{t('app.publish')}
+          </button>}
 
           <button
             type="button"

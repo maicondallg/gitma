@@ -432,23 +432,10 @@ describe('Phase 4 Features', () => {
   });
 
   describe('TabBar Behind Badge & Remotes Button', () => {
-    it('não renderiza badge de Ahead e renderiza badge de Behind (↓1) que dispara pull ao clicar', async () => {
-      const runOpSpy = vi.fn().mockResolvedValue(undefined);
-      useAppStore.setState({ runOperation: runOpSpy });
-
+    it('mostra a pendência de sincronização sem duplicar o botão de pull', () => {
       render(<TabBar />);
-
-      // Ahead badge não deve existir
-      expect(screen.queryByRole('button', { name: /commit.*à frente/i })).not.toBeInTheDocument();
-
-      // Behind badge
-      const behindBadge = screen.getByRole('button', { name: /1 commit.*atrás/i });
-      expect(behindBadge).toBeInTheDocument();
-      expect(behindBadge).toHaveTextContent('1');
-
-      // Clica no behind badge
-      fireEvent.click(behindBadge);
-      expect(runOpSpy).toHaveBeenCalledWith('pull');
+      expect(screen.getByLabelText(/↓ 1/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /commit.*atrás/i })).not.toBeInTheDocument();
     });
 
     it('abre o modal de remotes ao clicar no botão de globo', async () => {

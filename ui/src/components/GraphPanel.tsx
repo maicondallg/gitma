@@ -1,8 +1,8 @@
 import { visibleGeometry, type RowGeometry } from './historyGeometry';
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useContext, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { VirtualItem } from '@tanstack/react-virtual';
 import { VirtualHistoryList, type HistoryListHandle } from './VirtualHistoryList';
-import { Archive, GitBranch, Search, Tag, User, X } from 'lucide-react';
+import { Archive, Check, GitBranch, Cloud, Columns3, Maximize2, Minimize2, Copy, Search, Tag, X } from 'lucide-react';
 import { useAppStore } from '../store/app';
 import { useI18n } from '../i18n';
 import type { GraphRow } from '../lib/types';
@@ -10,6 +10,7 @@ import { confirmDialog } from '../lib/bridge';
 import { ContextMenu } from './ContextMenu';
 import { RefPopover, type ParsedRef } from './RefPopover';
 import { buildTree, flattenTree } from './FilesPanel';
+import { ComfortableRows, usePreference } from '../lib/preferences';
 import './Lists.css';
 
 const CreateTagModal = lazy(() => import('./CreateTagModal').then((m) => ({ default: m.CreateTagModal })));
@@ -19,19 +20,17 @@ const ResetModal = lazy(() => import('./ResetModal').then((m) => ({ default: m.R
 const ROW_HEIGHT = 28;
 const NODE_Y = 14;
 const LANE_GAP = 16;
-const GRAPH_LEFT = 16;
+const GRAPH_LEFT = 14;
+const DEFAULT_GRAPH_WIDTH = 2 * GRAPH_LEFT + 4 * LANE_GAP;
+
+function laneX(lane: number, maxLane: number, width: number) {
+  const gap = Math.min(LANE_GAP, (width - 2 * GRAPH_LEFT) / Math.max(1, maxLane));
+  return GRAPH_LEFT + lane * gap;
+}
 
 const LANE_COLORS = [
-  '#3b82f6', // blue
-  '#10b981', // emerald green
-  '#a855f7', // purple
-  '#f97316', // orange
-  '#06b6d4', // cyan
-  '#ec4899', // pink
-  '#eab308', // amber
-  '#8b5cf6', // violet
-  '#14b8a6', // teal
-  '#f43f5e', // rose
+  '#78a9e6', '#5ec1a8', '#bf95e9', '#eba575', '#6ac3d8',
+  '#de86b5', '#debf6f', '#9a9fe8', '#8fca80', '#ec8992',
 ];
 
 function colourFor(lane: number) {
@@ -100,7 +99,8 @@ export function parseRefs(refs: string[], currentBranch: string | null): ParsedR
     }
 
     const isRemote =
-      !isTag &&
+      !trimmed.startsWith('HEAD -> ') && !trimmed.startsWith('refs/heads/') &&
+      name !== currentBranch && !isTag &&
       !isStash &&
       (name.startsWith('origin/') ||
         name.startsWith('remotes/') ||
@@ -147,12 +147,10 @@ export function parseRefs(refs: string[], currentBranch: string | null): ParsedR
   return parsed;
 }
 
-function UncommittedLane({ targetLane, laneCount }: { targetLane: number; laneCount: number }) {
-  const w = Math.max(40, GRAPH_LEFT + laneCount * LANE_GAP + 10);
-  const laneX = (lane: number) => GRAPH_LEFT + lane * LANE_GAP;
-  const x = laneX(targetLane);
+function UncommittedLane({ targetLane, graphWidth }: { targetLane: number; graphWidth: number }) {
+  const x = laneX(targetLane, targetLane, graphWidth);
   return (
-    <svg className="lists-graph-lanes" width={w} height={ROW_HEIGHT} aria-hidden="true">
+    <svg className="lists-graph-lanes" width={graphWidth} height="100%" viewBox={`0 0 ${graphWidth} ${ROW_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
       <line x1={x} y1={NODE_Y} x2={x} y2={ROW_HEIGHT} stroke="var(--accent)" strokeWidth="2" strokeDasharray="3 3" />
       <circle cx={x} cy={NODE_Y} r={4.5} fill="var(--accent)" stroke="var(--surface)" strokeWidth="1.5" />
     </svg>
@@ -174,45 +172,48 @@ function matchesCommit(row: GraphRow, query: string) {
 const GraphLanes = memo(function GraphLanes({
   row,
   geom,
-  laneCount,
+  selected, head,
+  graphWidth, maxLane, previousMaxLane,
 }: {
   row: GraphRow;
   geom: RowGeometry;
-  laneCount: number;
+  selected: boolean;
+  head: boolean;
+  graphWidth: number;
+  maxLane: number;
+  previousMaxLane: number;
 }) {
-  const w = Math.max(40, GRAPH_LEFT + laneCount * LANE_GAP + 10);
-  const laneX = (lane: number) => GRAPH_LEFT + lane * LANE_GAP;
+  const xAt = (lane: number) => laneX(lane, maxLane, graphWidth);
+  const incomingX = (lane: number) => laneX(lane, previousMaxLane, graphWidth);
 
   const paths: React.ReactNode[] = [];
 
   // 1. Passing lanes through the entire row: y=0 to y=ROW_HEIGHT
   for (const lane of geom.passingLanes) {
-    const x = laneX(lane);
     paths.push(
       <line
         key={`pass-${lane}`}
-        x1={x}
-        x2={x}
+        x1={incomingX(lane)}
+        x2={xAt(lane)}
         y1={0}
         y2={ROW_HEIGHT}
         stroke={colourFor(lane)}
-        strokeWidth={2}
+        strokeWidth={1.75}
       />
     );
   }
 
   // 2. Upper line connecting into this commit node: y=0 to y=NODE_Y (only if incoming from row above)
   if (geom.upperLanes.includes(row.lane)) {
-    const x = laneX(row.lane);
     paths.push(
       <line
         key={`in-${row.lane}`}
-        x1={x}
-        x2={x}
+        x1={incomingX(row.lane)}
+        x2={xAt(row.lane)}
         y1={0}
         y2={NODE_Y}
         stroke={colourFor(row.lane)}
-        strokeWidth={2}
+        strokeWidth={1.75}
       />
     );
   }
@@ -220,8 +221,8 @@ const GraphLanes = memo(function GraphLanes({
   // 3. Outgoing connections from this commit node: y=NODE_Y to y=ROW_HEIGHT
   for (let idx = 0; idx < row.connections.length; idx++) {
     const conn = row.connections[idx];
-    const fromX = laneX(conn.from);
-    const toX = laneX(conn.to);
+    const fromX = xAt(conn.from);
+    const toX = xAt(conn.to);
     const colour = colourFor(conn.to);
 
     if (conn.from === conn.to) {
@@ -234,7 +235,7 @@ const GraphLanes = memo(function GraphLanes({
           y1={NODE_Y}
           y2={ROW_HEIGHT}
           stroke={colour}
-          strokeWidth={2}
+          strokeWidth={1.75}
         />
       );
     } else {
@@ -242,10 +243,10 @@ const GraphLanes = memo(function GraphLanes({
       paths.push(
         <path
           key={`curve-${conn.from}-${conn.to}-${idx}`}
-          d={`M ${fromX} ${NODE_Y} C ${fromX} ${NODE_Y + 7}, ${toX} ${NODE_Y + 7}, ${toX} ${ROW_HEIGHT}`}
+          d={`M ${fromX} ${NODE_Y} C ${fromX} ${NODE_Y + 9}, ${toX} ${NODE_Y + 5}, ${toX} ${ROW_HEIGHT}`}
           fill="none"
           stroke={colour}
-          strokeWidth={2}
+          strokeWidth={1.75}
         />
       );
     }
@@ -257,10 +258,10 @@ const GraphLanes = memo(function GraphLanes({
     ) || row.commit.subject.startsWith('WIP on ');
 
   return (
-    <svg className="lists-graph-lanes" width={w} height={ROW_HEIGHT} aria-hidden="true">
+    <svg className="lists-graph-lanes" width={graphWidth} height="100%" viewBox={`0 0 ${graphWidth} ${ROW_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
       {paths}
       {isStash ? (
-        <g transform={`translate(${laneX(row.lane)}, ${NODE_Y})`}>
+        <g transform={`translate(${xAt(row.lane)}, ${NODE_Y})`}>
           <circle r={6.5} fill="var(--surface)" stroke={colourFor(row.lane)} strokeWidth={1.5} />
           {/* Stash tray: └─┘ */}
           <path
@@ -291,14 +292,12 @@ const GraphLanes = memo(function GraphLanes({
           />
         </g>
       ) : (
-        <circle
-          cx={laneX(row.lane)}
-          cy={NODE_Y}
-          r={4.5}
-          fill="var(--surface)"
-          stroke={colourFor(row.lane)}
-          strokeWidth={2.2}
-        />
+        <g transform={`translate(${xAt(row.lane)}, ${NODE_Y})`}>
+          <circle r={selected ? 5 : 3.5}
+            fill={head ? colourFor(row.lane) : 'var(--surface)'}
+            stroke={selected ? 'var(--text)' : colourFor(row.lane)} strokeWidth={1.75} />
+          {row.commit.parents.length > 1 && <circle r={1.6} fill={head ? 'var(--surface)' : colourFor(row.lane)} />}
+        </g>
       )}
     </svg>
   );
@@ -308,21 +307,22 @@ const UncommittedRow = memo(function UncommittedRow({
   start,
   isSelected,
   targetLane,
-  laneCount,
+  graphWidth,
   onSelect,
 }: {
   start: number;
   isSelected: boolean;
   targetLane: number;
-  laneCount: number;
+  graphWidth: number;
   onSelect: () => void;
 }) {
   const { t } = useI18n();
-  const totalLocalChanges = useAppStore((state) =>
-    state.snapshot ? state.snapshot.staged.length + state.snapshot.unstaged.length : 0
-  );
+  const snapshot = useAppStore(state => state.snapshot);
+  const totalLocalChanges = useMemo(() => snapshot
+    ? new Set([...snapshot.staged, ...snapshot.unstaged].map(file => file.pathDisplay)).size : 0, [snapshot]);
+  const rowHeight = useContext(ComfortableRows) ? 32 : ROW_HEIGHT;
   const statusSuffix =
-    totalLocalChanges === 0
+    snapshot?.conflicted ? t('diff.conflict') : totalLocalChanges === 0
       ? t('history.clean')
       : `(${totalLocalChanges} ${totalLocalChanges === 1 ? t('history.modified') : t('history.modifiedPlural')})`;
 
@@ -331,8 +331,8 @@ const UncommittedRow = memo(function UncommittedRow({
       type="button"
       role="listitem"
       aria-current={isSelected ? 'true' : undefined}
-      className={`lists-graph-row lists-uncommitted-row ${isSelected ? 'lists-row-selected' : ''}`}
-      style={{ transform: `translate3d(0, ${start}px, 0)`, height: `${ROW_HEIGHT}px` }}
+      className={`lists-graph-row lists-uncommitted-row ${snapshot?.conflicted ? 'conflict' : totalLocalChanges ? 'dirty' : ''} ${isSelected ? 'lists-row-selected' : ''}`}
+      style={{ transform: `translate3d(0, ${start}px, 0)`, height: rowHeight }}
       onClick={(e) => {
         onSelect();
         (e.currentTarget as HTMLElement).blur();
@@ -342,7 +342,7 @@ const UncommittedRow = memo(function UncommittedRow({
       <div className="lists-col-graph">
         <UncommittedLane
           targetLane={targetLane}
-          laneCount={laneCount}
+          graphWidth={graphWidth}
         />
       </div>
       <div className="lists-col-divider" />
@@ -354,18 +354,6 @@ const UncommittedRow = memo(function UncommittedRow({
           <span className="lists-uncommitted-title">{t('history.uncommittedTitle')}</span>
           <span className="lists-uncommitted-sub">{statusSuffix}</span>
         </div>
-      </div>
-      <div className="lists-col-divider" />
-      <div className="lists-col-hash">
-        <span className="lists-meta-dash">—</span>
-      </div>
-      <div className="lists-col-divider" />
-      <div className="lists-col-author" title={t('history.uncommittedWorkingTree')}>
-        <span className="lists-meta-dash">{t('history.uncommittedWorkingTree')}</span>
-      </div>
-      <div className="lists-col-divider" />
-      <div className="lists-col-date">
-        <span className="lists-meta-dash">—</span>
       </div>
     </button>
   );
@@ -389,7 +377,7 @@ const CommitHashBadge = memo(function CommitHashBadge({
     };
   }, []);
 
-  const handleCopy = async (e: React.MouseEvent) => {
+  const handleCopy = async (e: React.SyntheticEvent) => {
     e.stopPropagation();
     try {
       await navigator.clipboard.writeText(oid);
@@ -410,16 +398,91 @@ const CommitHashBadge = memo(function CommitHashBadge({
     <code
       className={`lists-commit-hash ${copied ? 'is-copied' : ''}`}
       onClick={(e) => void handleCopy(e)}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          void handleCopy(e);
+        }
+      }}
       title={title}
+      data-hint={oid + ' · ' + title}
       role="button"
       tabIndex={0}
     >
       {copied ? copiedLabel : shortHash(oid)}
+      {!copied && <Copy size={12} aria-hidden="true" />}
     </code>
   );
 });
 
-export const GraphPanel = memo(function GraphPanel() {
+type HistoryColumn = 'graph' | 'author' | 'date';
+
+function columnWidth(column: HistoryColumn, fallback: number, min: number, max: number) {
+  try {
+    const width = Number(localStorage.getItem(`Gitma:history-${column}-width`));
+    if (width >= min && width <= max) return width;
+  } catch {}
+  return fallback;
+}
+
+function ColumnDivider({ column, title, width, min, max, onChange, hidden }: {
+  column: HistoryColumn;
+  title: string;
+  width: number;
+  min: number;
+  max: number;
+  onChange: (next: number) => void;
+  hidden?: boolean;
+}) {
+  const direction = column === 'graph' ? 1 : -1;
+  const clamp = (delta: number) => Math.max(min, Math.min(max, width + delta * direction));
+  const save = (next: number) => {
+    onChange(next);
+    try { localStorage.setItem(`Gitma:history-${column}-width`, String(next)); } catch {}
+  };
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const panel = e.currentTarget.closest<HTMLElement>('.lists-graph-panel');
+    const start = e.clientX;
+    let latest = width;
+    const move = (event: MouseEvent) => {
+      latest = clamp(event.clientX - start);
+      panel?.style.setProperty(`--col-${column}-w`, `${latest}px`);
+    };
+    const end = () => {
+      save(latest);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', end);
+      window.removeEventListener('blur', end);
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+    window.addEventListener('blur', end);
+  };
+  return (
+    <div className="lists-col-divider lists-col-divider-resizable">
+      {!hidden && <div className="lists-header-resizer" role="separator" tabIndex={0}
+        title={title} aria-label={title} aria-orientation="vertical"
+        aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
+        onMouseDown={startResize}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          event.stopPropagation();
+          save(clamp(event.key === 'ArrowLeft' ? -8 : 8));
+        }}
+      />}
+    </div>
+  );
+}
+
+export const GraphPanel = memo(function GraphPanel({
+  expanded, onExpand,
+}: { expanded?: boolean; onExpand?: () => void } = {}) {
   const history = useAppStore((state) => state.history);
   const currentBranch = useAppStore((state) => state.snapshot?.branch ?? null);
   const context = useAppStore((state) => state.context);
@@ -438,183 +501,23 @@ export const GraphPanel = memo(function GraphPanel() {
 
   const panelRef = useRef<HTMLElement>(null);
 
-  const [graphWidth, setGraphWidth] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('Gitma:history-graph-width');
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (val >= 40 && val <= 300) return val;
-      }
-    } catch {}
-    return 64;
-  });
-
-  const [authorWidth, setAuthorWidth] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('Gitma:history-author-width');
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (val >= 60 && val <= 500) return val;
-      }
-    } catch {}
-    return 110;
-  });
-
-  const [dateWidth, setDateWidth] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('Gitma:history-date-width');
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (val >= 50 && val <= 220) return val;
-      }
-    } catch {}
-    return 86;
-  });
-
-  const minLaneGraphWidth = GRAPH_LEFT + (history?.laneCount ?? 1) * LANE_GAP + 10;
-  const effectiveGraphWidth = Math.max(graphWidth, minLaneGraphWidth);
-
-  const handleGraphResizeMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startWidth = effectiveGraphWidth;
-    let latestWidth = startWidth;
-    let rafId: number | null = null;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      latestWidth = Math.max(40, Math.min(300, startWidth + delta));
-      if (rafId === null) {
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          panelRef.current?.style.setProperty(
-            '--col-graph-w',
-            `${Math.max(latestWidth, minLaneGraphWidth)}px`
-          );
-        });
-      }
-    };
-
-    const onMouseUp = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      panelRef.current?.style.setProperty(
-        '--col-graph-w',
-        `${Math.max(latestWidth, minLaneGraphWidth)}px`
-      );
-      setGraphWidth(latestWidth);
-      try {
-        localStorage.setItem('Gitma:history-graph-width', String(latestWidth));
-      } catch {}
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-  };
-
-  // Redimensionador entre Mensagem e Hash: mover para direita aumenta Mensagem e reduz Autor
-  const handleMsgResizeMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startAuthorWidth = authorWidth;
-    let latestAuthorWidth = startAuthorWidth;
-    let rafId: number | null = null;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      // Ao arrastar para direita (delta > 0), a Mensagem expande e o Autor reduz
-      latestAuthorWidth = Math.max(60, Math.min(450, startAuthorWidth - delta));
-      if (rafId === null) {
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          panelRef.current?.style.setProperty('--col-author-w', `${latestAuthorWidth}px`);
-        });
-      }
-    };
-
-    const onMouseUp = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      panelRef.current?.style.setProperty('--col-author-w', `${latestAuthorWidth}px`);
-      setAuthorWidth(latestAuthorWidth);
-      try {
-        localStorage.setItem('Gitma:history-author-width', String(latestAuthorWidth));
-      } catch {}
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-  };
-
-  // Redimensionador entre Autor e Data: mover para direita aumenta Autor e reduz Data
-  const handleAuthorDateResizeMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startDateWidth = dateWidth;
-    const startAuthorWidth = authorWidth;
-    let latestDateWidth = startDateWidth;
-    let latestAuthorWidth = startAuthorWidth;
-    let rafId: number | null = null;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      // Ao arrastar para direita (delta > 0), o Autor expande para a direita e a Data encolhe
-      latestDateWidth = Math.max(50, Math.min(220, startDateWidth - delta));
-      const appliedDelta = startDateWidth - latestDateWidth;
-      latestAuthorWidth = Math.max(60, Math.min(500, startAuthorWidth + appliedDelta));
-      if (rafId === null) {
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          panelRef.current?.style.setProperty('--col-date-w', `${latestDateWidth}px`);
-          panelRef.current?.style.setProperty('--col-author-w', `${latestAuthorWidth}px`);
-        });
-      }
-    };
-
-    const onMouseUp = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      panelRef.current?.style.setProperty('--col-date-w', `${latestDateWidth}px`);
-      panelRef.current?.style.setProperty('--col-author-w', `${latestAuthorWidth}px`);
-      setDateWidth(latestDateWidth);
-      setAuthorWidth(latestAuthorWidth);
-      try {
-        localStorage.setItem('Gitma:history-date-width', String(latestDateWidth));
-        localStorage.setItem('Gitma:history-author-width', String(latestAuthorWidth));
-      } catch {}
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-    };
-
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-  };
-
+  const [graphWidth, setGraphWidth] = useState(() => columnWidth('graph', DEFAULT_GRAPH_WIDTH, 40, 300));
+  const [authorWidth, setAuthorWidth] = useState(() => columnWidth('author', 132, 60, 500));
+  const [dateWidth, setDateWidth] = useState(() => columnWidth('date', 96, 50, 220));
+  const rowHeight = useContext(ComfortableRows) ? 32 : ROW_HEIGHT;
+  const [panelWidth, setPanelWidth] = useState(520);
+  useEffect(() => {
+    if (!panelRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setPanelWidth(entry.contentRect.width);
+    });
+    observer.observe(panelRef.current);
+    return () => observer.disconnect();
+  }, []);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [showAuthor, setAuthor] = usePreference('history-author', true);
+  const [showDate, setDate] = usePreference('history-date', panelWidth >= 555);
+  const [showHash, setHash] = usePreference('history-hash', panelWidth >= 660);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -658,7 +561,7 @@ export const GraphPanel = memo(function GraphPanel() {
   } | null>(null);
 
   const virtualizerRef = useRef<HistoryListHandle>(null);
-  const sessionId = useAppStore((state) => state.session?.sessionId);
+  const session = useAppStore((state) => state.session);
   const rows = history?.rows ?? [];
 
   const filteredRows = useMemo(() => {
@@ -666,12 +569,19 @@ export const GraphPanel = memo(function GraphPanel() {
     return query ? rows.filter(row => matchesCommit(row, query)) : rows;
   }, [rows, deferredSearchFilter]);
 
-  const oidToFilteredIndex = useMemo(() => {
-    const map = new Map<string, number>();
+  const { oidToFilteredIndex, maxLanes } = useMemo(() => {
+    const oidToFilteredIndex = new Map<string, number>();
+    // Only earlier rows affect spacing. Appending a page must never move existing nodes.
+    const maxLanes = new Uint32Array(filteredRows.length);
+    let maxLane = 0;
     for (let i = 0; i < filteredRows.length; i++) {
-      map.set(filteredRows[i].commit.oid, i);
+      const row = filteredRows[i];
+      oidToFilteredIndex.set(row.commit.oid, i);
+      // The backend emits active lanes in ascending order, including outgoing branches.
+      maxLane = Math.max(maxLane, row.lane, row.activeLanes.at(-1) ?? 0);
+      maxLanes[i] = maxLane;
     }
-    return map;
+    return { oidToFilteredIndex, maxLanes };
   }, [filteredRows]);
 
   const totalCount = filteredRows.length + 1; // 1 for Uncommitted Changes
@@ -783,6 +693,7 @@ export const GraphPanel = memo(function GraphPanel() {
         setActivePane: curSetActivePane,
       } = keyNavRef.current;
 
+      if (panelRef.current?.closest('[inert]') || document.activeElement?.closest('.branch-selector')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         const activeElement = document.activeElement;
         const tagName = activeElement?.tagName?.toLowerCase();
@@ -884,10 +795,6 @@ export const GraphPanel = memo(function GraphPanel() {
   const activeComparePair =
     context.kind === 'compare' ? `${context.baseOid}:${context.targetOid}` : null;
 
-  const isLightTheme =
-    typeof document !== 'undefined' &&
-    document.documentElement.getAttribute('data-theme-type') === 'light';
-
   const EMPTY_PARSED_REFS: ParsedRef[] = useMemo(() => [], []);
 
   const renderHistoryRow = useCallback(
@@ -900,7 +807,7 @@ export const GraphPanel = memo(function GraphPanel() {
             start={item.start}
             isSelected={isRowSelected}
             targetLane={rows[0]?.lane ?? 0}
-            laneCount={history?.laneCount ?? 1}
+            graphWidth={graphWidth}
             onSelect={handleSelectLocalRow}
           />
         );
@@ -918,10 +825,18 @@ export const GraphPanel = memo(function GraphPanel() {
         isRowSelected ||
         (curCtx.kind === 'compare' && (curCtx.baseOid === commit.oid || curCtx.targetOid === commit.oid)) ||
         compareBaseOid === commit.oid;
-      const visibleRefs = parsedRefs.length > 2 ? parsedRefs.slice(0, 2) : parsedRefs;
-      const overflowCount = Math.max(0, parsedRefs.length - 2);
+      const first = parsedRefs[0];
+      const remote = first && !first.isRemote && !first.isStash && !first.isTag
+        ? parsedRefs.find(r => r.isRemote && r.name.replace(/^(?:remotes\/)?[^/]+\//, '') === first.name)
+        : undefined;
+      const overflowCount = parsedRefs.length - (remote ? 2 : 1);
       const laneColor = colourFor(row.lane);
-      const isLight = isLightTheme;
+      const openRefs = (e: React.SyntheticEvent<HTMLElement>) => {
+        e.stopPropagation();
+        setContextMenu(null);
+        const rect = e.currentTarget.getBoundingClientRect();
+        setRefPopover({ x: rect.left, y: rect.bottom + 4, refs: parsedRefs, laneColor, commitOid: commit.oid });
+      };
 
       return (
         <button
@@ -930,7 +845,7 @@ export const GraphPanel = memo(function GraphPanel() {
           aria-current={isSelected ? 'true' : undefined}
           key={`${commit.oid}-${item.index}`}
           className={`lists-graph-row ${isSelected ? 'lists-row-selected' : ''}`}
-          style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: `${ROW_HEIGHT}px` }}
+          style={{ transform: `translate3d(0, ${item.start}px, 0)`, height: rowHeight }}
           onClick={(e) => {
             setActivePane('history');
             const latestCtx = contextRef.current;
@@ -969,14 +884,17 @@ export const GraphPanel = memo(function GraphPanel() {
               commitSubject: commit.subject,
             });
           }}
-          title={`${commit.subject} — ${commit.oid}`}
+          title={[`${commit.subject} — ${commit.oid}`, commit.author + ' · ' + formatCompactDate(commit.timestamp), commit.refs.join(', ')].filter(Boolean).join('\n')}
         >
           {/* Coluna 1: Grafo */}
           <div className="lists-col-graph">
             <GraphLanes
               row={row}
               geom={geom}
-              laneCount={history?.laneCount ?? 1}
+              selected={isSelected} head={!!first?.isHead}
+              graphWidth={graphWidth}
+              maxLane={maxLanes[rowIndex]}
+              previousMaxLane={maxLanes[rowIndex - 1] ?? row.lane}
             />
           </div>
 
@@ -985,142 +903,48 @@ export const GraphPanel = memo(function GraphPanel() {
           {/* Coluna 2: Mensagem (Refs + Subject) */}
           <div className="lists-col-msg">
             <div className="lists-msg-container">
-              {commit.refs.length > 0 && (
+              {first && (
                 <span className="lists-refs" title={commit.refs.join(', ')}>
-                  {visibleRefs.map((ref) => {
-                    const chipStyle: React.CSSProperties | undefined = ref.isTag
-                      ? undefined
-                      : ref.isStash
-                      ? {
-                          background: isLight ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.15)',
-                          borderColor: isLight ? '#d97706' : '#f59e0b',
-                          color: isLight ? '#b45309' : '#fcd34d',
-                        }
-                      : ref.isHead
-                      ? {
-                          background: laneColor,
-                          borderColor: laneColor,
-                          color: '#ffffff',
-                          boxShadow: `0 1px 4px ${laneColor}66`,
-                        }
-                      : ref.isRemote
-                      ? {
-                          background: isLight
-                            ? `color-mix(in srgb, ${laneColor} 10%, transparent)`
-                            : `color-mix(in srgb, ${laneColor} 8%, transparent)`,
-                          borderColor: isLight
-                            ? `color-mix(in srgb, ${laneColor} 60%, transparent)`
-                            : `color-mix(in srgb, ${laneColor} 50%, transparent)`,
-                          color: isLight
-                            ? `color-mix(in srgb, ${laneColor} 80%, black)`
-                            : `color-mix(in srgb, ${laneColor} 70%, white)`,
-                        }
-                      : {
-                          background: isLight
-                            ? `color-mix(in srgb, ${laneColor} 12%, transparent)`
-                            : `color-mix(in srgb, ${laneColor} 14%, transparent)`,
-                          borderColor: laneColor,
-                          color: isLight
-                            ? `color-mix(in srgb, ${laneColor} 85%, black)`
-                            : `color-mix(in srgb, ${laneColor} 85%, white)`,
-                        };
-
-                    const iconColor = ref.isTag
-                      ? isLight
-                        ? '#b45309'
-                        : '#fbbf24'
-                      : ref.isStash
-                      ? isLight
-                        ? '#b45309'
-                        : '#f59e0b'
-                      : ref.isHead
-                      ? '#ffffff'
-                      : ref.isRemote
-                      ? isLight
-                        ? `color-mix(in srgb, ${laneColor} 80%, black)`
-                        : `color-mix(in srgb, ${laneColor} 70%, white)`
-                      : laneColor;
-
-                    return (
-                      <span
-                        key={ref.raw}
-                        style={chipStyle}
-                        className={`lists-ref ${ref.isHead ? 'lists-ref-head' : ref.isRemote ? 'lists-ref-remote' : ref.isTag ? 'lists-ref-tag' : ref.isStash ? 'lists-ref-stash' : 'lists-ref-local'}`}
-                        title={ref.raw}
-                        onClick={(e) => {
-                          if (!ref.isStash) {
-                            e.stopPropagation();
-                            if (!ref.isHead) {
-                              void runOperation('switchBranch', [], ref.name);
-                            }
-                          }
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setRefPopover(null);
-                          setContextMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            branchName: ref.isTag || ref.isStash ? null : ref.name,
-                            tagName: ref.isTag ? ref.name : null,
-                            isCurrentBranch: ref.isHead,
-                            isRemoteBranch: ref.isRemote,
-                            isStash: ref.isStash,
-                            commitOid: commit.oid,
-                          });
-                        }}
-                      >
-                        {ref.isTag ? (
-                          <Tag size={10} color={iconColor} />
-                        ) : ref.isStash ? (
-                          <Archive size={10} color={iconColor} />
-                        ) : (
-                          <GitBranch size={10} color={iconColor} />
-                        )}
-                        <span className="lists-ref-name">{ref.name}</span>
-                        {ref.isHead && <span className="lists-ref-dot">•</span>}
-                      </span>
-                    );
-                  })}
-
-                  {overflowCount > 0 && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      className="lists-ref-overflow"
-                      title={`${overflowCount} ${t('history.moreRefs')}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setContextMenu(null);
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        setRefPopover({
-                          x: rect.left,
-                          y: rect.bottom + 4,
-                          refs: parsedRefs,
-                          laneColor,
-                          commitOid: commit.oid,
-                        });
-                      }}
-                      onKeyDown={(e) => {
+                  <span
+                    className={`lists-ref ${first.isHead ? 'lists-ref-head' : first.isTag ? 'lists-ref-tag' : ''}`}
+                    title={first.raw}
+                    onClick={e => {
+                      if (first.isStash) return;
+                      e.stopPropagation();
+                      if (!first.isHead) void runOperation('switchBranch', [], first.name);
+                    }}
+                    onContextMenu={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRefPopover(null);
+                      setContextMenu({
+                        x: e.clientX, y: e.clientY,
+                        branchName: first.isTag || first.isStash ? null : first.name,
+                        tagName: first.isTag ? first.name : null,
+                        isCurrentBranch: first.isHead, isRemoteBranch: first.isRemote,
+                        isStash: first.isStash, commitOid: commit.oid,
+                      });
+                    }}
+                  >
+                    {first.isHead ? <Check size={13} strokeWidth={3} aria-label={t('refPopover.currentBranch')} />
+                      : first.isTag ? <Tag size={12} /> : first.isStash ? <Archive size={12} />
+                      : first.isRemote ? <Cloud size={12} /> : <GitBranch size={12} />}
+                    <span className="lists-ref-name">{first.name}</span>
+                  </span>
+                  {(remote || overflowCount > 0) && (
+                    <span role="button" tabIndex={0} className="lists-ref-overflow"
+                      title={[remote?.name, overflowCount > 0 && `${overflowCount} ${t('history.moreRefs')}`].filter(Boolean).join(' · ')}
+                      onClick={openRefs}
+                      onKeyDown={e => {
                         if (e.key === 'Enter' || e.key === ' ') {
-                          e.stopPropagation();
-                          setContextMenu(null);
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setRefPopover({
-                            x: rect.left,
-                            y: rect.bottom + 4,
-                            refs: parsedRefs,
-                            laneColor,
-                            commitOid: commit.oid,
-                          });
+                          e.preventDefault();
+                          openRefs(e);
                         }
-                      }}
-                    >
-                      +{overflowCount}
+                      }}>
+                      {remote && <Cloud size={13} aria-label={remote.name} />}
+                      {overflowCount > 0 && `+${overflowCount}`}
                     </span>
                   )}
-                  <span className="lists-ref-dash">-</span>
                 </span>
               )}
 
@@ -1145,7 +969,6 @@ export const GraphPanel = memo(function GraphPanel() {
 
           {/* Coluna 4: Autor */}
           <div className="lists-col-author" title={`${t('history.colAuthor')}: ${commit.author}`}>
-            <User size={11} className="lists-author-icon" />
             <span className="lists-graph-author">{commit.author}</span>
           </div>
 
@@ -1166,12 +989,13 @@ export const GraphPanel = memo(function GraphPanel() {
     [
       activeComparePair,
       rows,
-      history?.laneCount,
+      graphWidth,
+      maxLanes,
       filteredRows,
       geometryList,
       currentBranch,
       EMPTY_PARSED_REFS,
-      isLightTheme,
+      rowHeight,
       compareBaseOid,
       handleSelectLocalRow,
       setActivePane,
@@ -1185,29 +1009,30 @@ export const GraphPanel = memo(function GraphPanel() {
   const panelVarsStyle = useMemo(
     () =>
       ({
-        '--col-graph-w': `${effectiveGraphWidth}px`,
+        '--col-graph-w': `${graphWidth}px`,
         '--col-author-w': `${authorWidth}px`,
         '--col-date-w': `${dateWidth}px`,
       }) as React.CSSProperties,
-    [effectiveGraphWidth, authorWidth, dateWidth]
+    [graphWidth, authorWidth, dateWidth]
   );
 
   return (
     <section
       ref={panelRef}
       style={panelVarsStyle}
+      data-author={showAuthor} data-date={showDate} data-hash={showHash}
       className={`lists-panel lists-graph-panel ${activePane === 'history' ? 'is-pane-active' : ''}`}
       aria-label={t('history.title')}
       onClick={() => setActivePane('history')}
     >
       <header className="lists-panel-header lists-graph-header-top">
-        <div className="lists-panel-header-title">
+        <div className="lists-panel-header-title" title={t('history.title')}>
           <h2>{t('history.title')}</h2>
-          <span className="lists-header-sep">-</span>
+
           <span className="lists-header-count">
             {filteredRows.length}
             {searchFilter ? ` ${t('history.of')} ${rows.length}` : ''}
-            {history?.hasMore ? '+' : ''} {t('history.commitsCount')}
+            {history?.hasMore ? '+' : ''} {rows.length === 1 && !history?.hasMore ? 'commit' : t('history.commitsCount')}
           </span>
         </div>
         <div className="lists-scope-toggle-group" role="group" aria-label={t('scope.toggleScope')}>
@@ -1240,6 +1065,8 @@ export const GraphPanel = memo(function GraphPanel() {
             ref={searchInputRef}
             type="text"
             className="lists-search-input"
+            aria-label={t('history.searchPlaceholder')}
+            title={t('history.searchPlaceholder') + ' (Ctrl+F)'}
             placeholder={t('history.searchPlaceholder')}
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.target.value)}
@@ -1253,6 +1080,7 @@ export const GraphPanel = memo(function GraphPanel() {
               }
             }}
           />
+          {!searchFilter && <kbd aria-hidden="true">Ctrl+F</kbd>}
           {searchFilter && (
             <button
               type="button"
@@ -1264,6 +1092,23 @@ export const GraphPanel = memo(function GraphPanel() {
             </button>
           )}
         </div>
+        <details className="history-columns" onToggle={e => setColumnsOpen(e.currentTarget.open)} onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+        }} onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
+          <summary title={t('history.columns')} aria-label={t('history.columns')}><Columns3 size={15} /></summary>
+          {/* Keep focus inside the menu until the label forwards its click to the checkbox. */}
+          {columnsOpen && <div onMouseDown={e => {
+            if (e.target instanceof HTMLLabelElement) e.preventDefault();
+          }}>
+            <label><input type="checkbox" checked={showHash} onChange={e => setHash(e.target.checked)} />{t('history.colHash')}</label>
+            <label><input type="checkbox" checked={showAuthor} onChange={e => setAuthor(e.target.checked)} />{t('history.colAuthor')}</label>
+            <label><input type="checkbox" checked={showDate} onChange={e => setDate(e.target.checked)} />{t('history.colDate')}</label>
+          </div>}
+        </details>
+        {onExpand && <button className="history-expand" onClick={onExpand} aria-pressed={expanded}
+          title={t(expanded ? 'app.restoreHistory' : 'app.focusHistory')}>
+          {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>}
       </header>
 
       {compareBaseOid && (
@@ -1284,7 +1129,7 @@ export const GraphPanel = memo(function GraphPanel() {
             type="button"
             className="btn btn-secondary"
             onClick={() => setCompareBaseOid(null)}
-            style={{ padding: '2px 8px', fontSize: '11px' }}
+            style={{ padding: '2px 8px', fontSize: 'var(--font-meta)' }}
           >
             {t('common.cancel') || 'Cancelar'}
           </button>
@@ -1303,45 +1148,31 @@ export const GraphPanel = memo(function GraphPanel() {
           color: 'var(--text)'
         }}>
           <span>
-            Comparando <code>{shortHash(context.baseOid)}</code> ↔ <code>{shortHash(context.targetOid)}</code>
+            {t('compare.label')} <code>{shortHash(context.baseOid)}</code> ↔ <code>{shortHash(context.targetOid)}</code>
           </span>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => void selectLocal()}
-            style={{ padding: '2px 8px', fontSize: '11px' }}
+            style={{ padding: '2px 8px', fontSize: 'var(--font-meta)' }}
           >
             {t('compare.exitCompare')}
           </button>
         </div>
       )}
 
-      {/* Cabeçalho de 5 colunas com separadores verticais contínuos e redimensionadores */}
+
       <div className="lists-graph-header" role="row">
         <div className="lists-header-col-graph">
           <span>{t('history.colGraph')}</span>
         </div>
-        <div className="lists-col-divider lists-col-divider-resizable">
-          <div
-            className="lists-header-resizer"
-            onMouseDown={handleGraphResizeMouseDown}
-            title={t('history.resizeGraph')}
-            role="separator"
-            aria-orientation="vertical"
-          />
-        </div>
+        <ColumnDivider column="graph" title={t('history.resizeGraph')} width={graphWidth}
+          min={40} max={300} onChange={setGraphWidth} />
         <div className="lists-header-col-msg">
           <span>{t('history.colMsg')}</span>
         </div>
-        <div className="lists-col-divider lists-col-divider-resizable">
-          <div
-            className="lists-header-resizer"
-            onMouseDown={handleMsgResizeMouseDown}
-            title={t('history.resizeMsg')}
-            role="separator"
-            aria-orientation="vertical"
-          />
-        </div>
+        <ColumnDivider column="author" title={t('history.resizeMsg')} width={authorWidth}
+          min={60} max={500} onChange={setAuthorWidth} hidden={!showAuthor} />
         <div className="lists-header-col-hash">
           <span>{t('history.colHash')}</span>
         </div>
@@ -1349,25 +1180,22 @@ export const GraphPanel = memo(function GraphPanel() {
         <div className="lists-header-col-author">
           <span>{t('history.colAuthor')}</span>
         </div>
-        <div className="lists-col-divider lists-col-divider-resizable">
-          <div
-            className="lists-header-resizer"
-            onMouseDown={handleAuthorDateResizeMouseDown}
-            title={t('history.resizeAuthorDate')}
-            role="separator"
-            aria-orientation="vertical"
-          />
-        </div>
+        <ColumnDivider column="date" title={t('history.resizeAuthorDate')} width={dateWidth}
+          min={50} max={220} onChange={setDateWidth} hidden={!showDate} />
         <div className="lists-header-col-date">
           <span>{t('history.colDate')}</span>
         </div>
       </div>
 
+      {history && !filteredRows.length && <div className="history-empty" role="status">
+        {t(searchFilter ? 'history.noResults' : 'files.noCommits')}
+      </div>}
       <VirtualHistoryList
-        key={sessionId ?? 'none'}
+        key={session?.sessionId ?? 'none'}
+        session={deferredSearchFilter.trim() ? null : session}
         ref={virtualizerRef}
         count={totalCount}
-        rowHeight={ROW_HEIGHT}
+        rowHeight={rowHeight}
         selectedIndex={selectedIndex}
         pageKey={`${history?.historyKey}:${history?.page}:${rows.length}`}
         hasMore={!!history?.hasMore && !searchFilter.trim()}

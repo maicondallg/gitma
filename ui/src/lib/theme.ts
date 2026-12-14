@@ -14,19 +14,19 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
     author: 'Gitma Team',
     type: 'dark',
     colors: {
-      bg: '#111315',
-      surface: '#171a1d',
-      raised: '#202429',
-      border: '#30363d',
-      text: '#e6e8eb',
-      muted: '#929aa5',
-      accent: '#72a7ff',
-      green: '#61c482',
-      red: '#ed7171',
-      selected: '#26394d',
-      tabBarBg: '#0d0f11',
-      tabActiveBg: '#232830',
-      tabActiveText: '#ffffff',
+      bg: '#141519',
+      surface: '#181a1f',
+      raised: '#202229',
+      border: '#323640',
+      text: '#e4e7ed',
+      muted: '#abb1bf',
+      accent: '#a78bfa',
+      green: '#56c596',
+      red: '#f4858d',
+      selected: '#332d48',
+      tabBarBg: '#141519',
+      tabActiveBg: '#202229',
+      tabActiveText: '#f5f6fa',
       monacoBase: 'vs-dark',
     },
   },
@@ -41,10 +41,10 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       raised: '#141418',
       border: '#24242a',
       text: '#f0f0f3',
-      muted: '#80808c',
+      muted: '#91919b',
       accent: '#60a5fa',
       green: '#34d399',
-      red: '#f87171',
+      red: '#f4858d',
       selected: '#1e293b',
       tabBarBg: '#000000',
       tabActiveBg: '#18181f',
@@ -63,10 +63,10 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       raised: '#343746',
       border: '#44475a',
       text: '#f8f8f2',
-      muted: '#6272a4',
-      accent: '#bd93f9',
+      muted: '#b2bad2',
+      accent: '#ccabfa',
       green: '#50fa7b',
-      red: '#ff5555',
+      red: '#ffa0a0',
       selected: '#44475a',
       tabBarBg: '#191a21',
       tabActiveBg: '#282a36',
@@ -86,9 +86,9 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       border: '#434c5e',
       text: '#eceff4',
       muted: '#d8dee9',
-      accent: '#88c0d0',
-      green: '#a3be8c',
-      red: '#bf616a',
+      accent: '#add4df',
+      green: '#c2d4b3',
+      red: '#e8c6c9',
       selected: '#4c566a',
       tabBarBg: '#20242c',
       tabActiveBg: '#2e3440',
@@ -107,10 +107,10 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       raised: '#383830',
       border: '#49483e',
       text: '#f8f8f2',
-      muted: '#75715e',
+      muted: '#bbb9b0',
       accent: '#e6db74',
       green: '#a6e22e',
-      red: '#f92672',
+      red: '#fc9dc0',
       selected: '#49483e',
       tabBarBg: '#181915',
       tabActiveBg: '#272822',
@@ -129,10 +129,10 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       raised: '#eaeef2',
       border: '#d0d7de',
       text: '#1f2328',
-      muted: '#656d76',
-      accent: '#0969da',
-      green: '#1a7f37',
-      red: '#cf222e',
+      muted: '#626a72',
+      accent: '#0966d3',
+      green: '#197934',
+      red: '#cd222e',
       selected: '#ddf4ff',
       tabBarBg: '#eaeef2',
       tabActiveBg: '#ffffff',
@@ -150,15 +150,15 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       surface: '#eee8d5',
       raised: '#e4ddc8',
       border: '#d3cbb7',
-      text: '#657b83',
-      muted: '#93a1a1',
-      accent: '#268bd2',
-      green: '#859900',
-      red: '#dc322f',
+      text: '#516269',
+      muted: '#586161',
+      accent: '#1b6497',
+      green: '#586500',
+      red: '#b42927',
       selected: '#e4dfd2',
       tabBarBg: '#eee8d5',
       tabActiveBg: '#fdf6e3',
-      tabActiveText: '#586e75',
+      tabActiveText: '#425960',
       monacoBase: 'vs',
     },
   },
@@ -173,10 +173,10 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
       raised: '#c1c2c7',
       border: '#b4b5b9',
       text: '#343b58',
-      muted: '#6a6f87',
-      accent: '#34548a',
-      green: '#33635c',
-      red: '#8c4351',
+      muted: '#434757',
+      accent: '#304e80',
+      green: '#2c554f',
+      red: '#7a3a46',
       selected: '#c4d0f5',
       tabBarBg: '#cbccd1',
       tabActiveBg: '#d5d6db',
@@ -240,12 +240,29 @@ export function setActiveThemeId(id: string): void {
   } catch {}
 }
 
+export function editorBackground(theme: ThemeDefinition) {
+  return theme.id === 'gitma-dark' ? '#15171b' : theme.colors.bg;
+}
+
 export function applyTheme(theme: ThemeDefinition): void {
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
   const colors = theme.colors;
 
+  const standard = theme.id === 'gitma-dark';
+  const semantic = {
+    editor: editorBackground(theme),
+    subtle: standard ? '#262931' : colors.border,
+    strong: standard ? '#454a56' : 'color-mix(in srgb, var(--border), var(--text) 20%)',
+    active: standard ? '#30333d' : colors.selected,
+    auxiliary: standard ? '#9ba2b2' : colors.muted,
+    disabled: standard ? '#777e8e' : 'color-mix(in srgb, var(--muted), var(--surface) 32%)',
+    warning: standard ? '#e6b566' : theme.type === 'light' ? '#664400' : '#f4c579',
+    info: standard ? '#78a9f5' : colors.accent,
+    'accent-hover': standard ? '#b9a3ff' : colors.accent,
+  };
+  for (const [key, value] of Object.entries(semantic)) root.style.setProperty('--' + key, value);
   root.style.setProperty('color-scheme', theme.type);
   root.style.setProperty('--bg', colors.bg);
   root.style.setProperty('--surface', colors.surface);
@@ -278,7 +295,7 @@ export function applyTheme(theme: ThemeDefinition): void {
 
   root.style.setProperty(
     '--surface-hover',
-    theme.type === 'light' ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.05)'
+    theme.id === 'gitma-dark' ? '#272a32' : theme.type === 'light' ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.05)'
   );
 
   root.style.setProperty('--scrollbar-thumb', theme.type === 'light' ? '#8c959f66' : '#3b424a');

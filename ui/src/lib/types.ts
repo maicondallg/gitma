@@ -34,6 +34,7 @@ export interface Snapshot {
   upstream: string | null;
   ahead?: number | null;
   behind?: number | null;
+  stashCount?: number;
   conflicted: boolean;
   inProgress?: InProgressState | null;
   staged: FileEntry[];
@@ -158,6 +159,9 @@ export type Operation =
   | 'removeRemote'
   | 'setRemoteUrl'
   | 'fetchPrune'
+  | 'fetchTags'
+  | 'switchPrevious'
+  | 'deleteGoneBranch'
   | 'commit'
   | 'commitAmend'
   | 'fetch'

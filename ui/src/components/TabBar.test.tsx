@@ -141,6 +141,24 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('TabBar component', () => {
+  it('keeps native window actions separate from repository tabs', () => {
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    const internals = { metadata: { currentWindow: { label: 'main' } }, invoke };
+    vi.stubGlobal('__TAURI_INTERNALS__', internals);
+    try {
+      const { container } = render(<TabBar customTitle />);
+      fireEvent.mouseDown(container.querySelector('.tab-list')!, { button: 0 });
+      fireEvent.click(screen.getByTitle('Minimizar'));
+      fireEvent.click(screen.getByTitle('Maximizar ou restaurar'));
+      fireEvent.click(screen.getByTitle('Fechar janela'));
+      expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+        'plugin:window|start_dragging', 'plugin:window|minimize', 'plugin:window|toggle_maximize', 'plugin:window|close',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders tabs with color indicators, title, and active states', () => {
     render(<TabBar />);
 
@@ -182,7 +200,7 @@ describe('TabBar component', () => {
     expect(actions.openHome).toHaveBeenCalled();
   });
 
-  it('renders long branch names with tab-branch-pill and preserves close button', () => {
+  it('keeps the branch in the tooltip and shows only the project name on the tab', () => {
     useAppStore.setState(
       state({
         tabs: [
@@ -204,9 +222,9 @@ describe('TabBar component', () => {
     );
 
     render(<TabBar />);
-    const pill = screen.getByTitle('Branch: feat/probabilidade-taxonomia-muito-longa');
-    expect(pill).toBeInTheDocument();
-    expect(pill.querySelector('.tab-branch-name')).toHaveTextContent('feat/probabilidade-taxonomia-muito-longa');
+    const label = screen.getByText('Super Long Project Name');
+    expect(label).toHaveAttribute('title', expect.stringContaining('feat/probabilidade-taxonomia-muito-longa'));
+    expect(screen.queryByText('feat/probabilidade-taxonomia-muito-longa')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fechar aba Super Long Project Name' })).toBeInTheDocument();
   });
 

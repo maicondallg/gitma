@@ -121,7 +121,7 @@ try:
         wait_for(lambda: "externalEdit" in text(), "reselected edited preview")
 
         click('input[aria-label="file.ts: colocar no stage"]')
-        wait_for(lambda: "Em stage" in text() and "file.ts" in git(repo, "diff", "--cached", "--name-only"), "stage")
+        wait_for(lambda: execute("return !!document.querySelector('.lists-file-group input:checked')") and "file.ts" in git(repo, "diff", "--cached", "--name-only"), "stage")
         execute("const input=document.querySelector('#commit-message'); const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;setter.call(input,'Native smoke commit');input.dispatchEvent(new Event('input',{bubbles:true}));")
         wait_for(lambda: execute("return !document.querySelector('button[type=submit]').disabled"), "commit validation")
         click('button[type="submit"]')
@@ -148,7 +148,7 @@ try:
         click('button[title^="file.ts"]')
         wait_for(lambda: "99" in text(), "watcher detects 99")
         click('input[aria-label="file.ts: colocar no stage"]')
-        wait_for(lambda: "Em stage" in text(), "staged for amend")
+        wait_for(lambda: execute("return !!document.querySelector('.lists-file-group input:checked')"), "staged for amend")
         click('input[aria-label="Emendar último commit (amend)"]')
         wait_for(lambda: execute("return document.querySelector('button[type=submit]').innerText.includes('Emendar')"), "amend button text")
         time.sleep(0.5)
@@ -168,12 +168,12 @@ try:
         capture("native-split.png")
 
         # Testa aba Início e captura
-        click('button[aria-label="Página inicial"]')
+        click('button.tab-home')
         time.sleep(1)
         capture("native-home.png")
 
         # Abre atalhos do teclado pelo botão de ajuda no footer e captura
-        click('.footer-help-btn')
+        click('.footer-right button[title*="F1"]')
         time.sleep(0.5)
         capture("native-shortcuts.png")
 
