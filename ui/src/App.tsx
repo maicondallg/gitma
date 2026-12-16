@@ -27,6 +27,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ComfortableRows, usePreference } from './lib/preferences';
 import { NotificationHistory } from './components/NotificationHistory';
+import { UpdateToast } from './components/UpdateToast';
 import { CommandPalette } from './components/CommandPalette';
 import { KeyboardTooltip } from './components/KeyboardTooltip';
 import { BranchSelector } from './components/BranchSelector';
@@ -41,6 +42,8 @@ import { TabBar } from './components/TabBar';
 import { TerminalButton } from './components/TerminalButton';
 import { useI18n } from './i18n';
 import { useAppStore } from './store/app';
+import { startUpdateScheduler } from './store/updates';
+import { hasCustomUpdaterAdapter } from './lib/updater';
 import type { Operation } from './lib/types';
 
 const LAYOUT_KEY = 'Gitma:panel-layout-v2';
@@ -149,6 +152,10 @@ export default function App() {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+  useEffect(() => {
+    if (!isTauri() && !hasCustomUpdaterAdapter()) return;
+    return startUpdateScheduler();
+  }, []);
   // react-resizable-panels v2 uses percentages, excluding the two handles.
   const available = Math.max(width, 880) - 2;
   const minHistory = Math.min(320, available * 0.34) / available * 100;
@@ -162,7 +169,11 @@ export default function App() {
   });
   const layouts = useRef(initialLayouts);
   const initialLayout = layouts.current[diffMode];
-  const [filesHidden, setFilesHidden] = useState(initialLayout[1] === 0);
+  const [collapsedFiles, setCollapsedFiles] = useState(() => ({
+    unified: initialLayouts.unified[1] === 0,
+    split: initialLayouts.split[1] === 0,
+  }));
+  const filesHidden = historyFocus || (!expandedDiff && collapsedFiles[diffMode]);
   const lastFilesWidth = useRef(initialLayout[1] || 20);
   const [showNewBranchModal, setShowNewBranchModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -203,9 +214,16 @@ export default function App() {
     const normal = layouts.current[diffMode];
     const files = Math.min(100 - minDiff, Math.max(minFiles, normal[1] || lastFilesWidth.current));
     workspace.setLayout(expandedDiff ? [0, files, 100 - files] : historyFocus ? [100, 0, 0] : normal);
-    setFilesHidden(workspace.getLayout()[1] === 0);
     switchingLayoutRef.current = false;
-  }, [expandedDiff, historyFocus, diffMode, activeTabId, layouts, minFiles, minDiff]);
+  }, [expandedDiff, historyFocus, diffMode, activeTabId, layouts, minFiles, minDiff, collapsedFiles]);
+
+  // Only an explicit command can hide the file list. Apply its new constraints
+  // before setting the layout, so dragging either divider always respects them.
+  const applyLayout = (layout: number[]) => {
+    layouts.current[diffMode] = layout;
+    saveLayout(diffMode === 'split' ? LAYOUT_KEY + ':split' : LAYOUT_KEY, layout);
+    setCollapsedFiles(previous => ({ ...previous, [diffMode]: layout[1] === 0 }));
+  };
 
   const resetLayout = () => {
     if (historyFocus) return;
@@ -215,9 +233,7 @@ export default function App() {
       return;
     }
     lastFilesWidth.current = 20;
-    sizing.current = true;
-    workspaceRef.current?.setLayout(diffMode === 'split' ? [25, 20, 55] : [36, 20, 44]);
-    sizing.current = false;
+    applyLayout(diffMode === 'split' ? [25, 20, 55] : [36, 20, 44]);
   };
 
   const toggleFiles = () => {
@@ -225,11 +241,9 @@ export default function App() {
     if (!workspace || focused) return;
     const [, files, diff] = workspace.getLayout();
     if (files) lastFilesWidth.current = files;
-    const next = files ? 0 : Math.max(minFiles, lastFilesWidth.current);
+    const next = files ? 0 : Math.min(100 - minHistory - minDiff, Math.max(minFiles, lastFilesWidth.current));
     const remaining = Math.max(minDiff, files + diff - next);
-    sizing.current = true;
-    workspace.setLayout([100 - next - remaining, next, remaining]);
-    sizing.current = false;
+    applyLayout([100 - next - remaining, next, remaining]);
   };
 
   useEffect(() => {
@@ -724,7 +738,6 @@ export default function App() {
             direction="horizontal"
             onLayout={(layout) => {
               if (focused || switchingLayoutRef.current || layoutMode.current !== diffMode || layout.length !== 3 || !layout[0] || !layout[2]) return;
-              setFilesHidden(layout[1] === 0);
               if (!sizing.current) return;
               layouts.current[diffMode] = layout;
               saveLayout(diffMode === 'split' ? LAYOUT_KEY + ':split' : LAYOUT_KEY, layout);
@@ -737,16 +750,16 @@ export default function App() {
             <PanelResizeHandle {...handleProps} disabled={focused} onDoubleClick={resetLayout} className={`resize-handle ${focused ? 'is-hidden' : ''}`} />
             <Panel
               defaultSize={initialLayout[1]}
-              minSize={minFiles}
-              inert={historyFocus || filesHidden}
-              collapsible={!expandedDiff}
+              minSize={filesHidden ? 0 : minFiles}
+              maxSize={filesHidden ? 0 : 100}
+              inert={filesHidden}
             >
               <aside className="files-column">
                 <ComfortableRows.Provider value={comfortable}><FilesPanel /></ComfortableRows.Provider>
                 {filesTab !== 'explorer' && <CommitForm key={session.sessionId} />}
               </aside>
             </Panel>
-            <PanelResizeHandle {...handleProps} disabled={historyFocus || filesHidden} onDoubleClick={resetLayout} className={`resize-handle ${historyFocus || filesHidden ? 'is-hidden' : ''}`} />
+            <PanelResizeHandle {...handleProps} disabled={filesHidden} onDoubleClick={resetLayout} className={`resize-handle ${filesHidden ? 'is-hidden' : ''}`} />
             <Panel defaultSize={initialLayout[2]} minSize={minDiff} collapsible={historyFocus} inert={historyFocus}>
               {diffMounted || hasActiveDiffTarget ? (
                 <Suspense fallback={<div className="diff-panel-loading" aria-busy="true" />}>
@@ -857,6 +870,9 @@ export default function App() {
           )}
         </div>
       )}
+
+      {/* Floating Update Toast Notification (bottom-right) */}
+      <UpdateToast />
 
       {showNewBranchModal && (
         <Suspense fallback={null}>

@@ -1,4 +1,8 @@
 import { setBridgeAdapter, type BridgeAdapter } from './bridge';
+import { setUpdaterAdapter } from './updater';
+import { APP_VERSION } from '../version';
+import { useAppStore } from '../store/app';
+import { useUpdatesStore } from '../store/updates';
 import type { Commit, FileEntry, GraphRow, History, Preview, RepoChanged, Snapshot } from './types';
 
 const file = (id: string, pathDisplay: string, area: FileEntry['area'], status: FileEntry['status'] = 'modified', insertions = 12, deletions = 4): FileEntry => {
@@ -267,3 +271,64 @@ export function createFixtureAdapter(name = 'local'): BridgeAdapter {
 }
 
 export function installFixtureAdapter(name: string) { setBridgeAdapter(createFixtureAdapter(name)); }
+
+function nextPatchVersion(version: string): string {
+  const parts = version.split('.').map((p) => Number.parseInt(p, 10));
+  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+    return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+  }
+  return '0.1.99';
+}
+
+export function installUpdateDemoAdapter() {
+  const demoVersion = nextPatchVersion(APP_VERSION);
+  let installed = false;
+
+  setUpdaterAdapter({
+    async check() {
+      if (installed) return null;
+      return {
+        version: demoVersion,
+        currentVersion: APP_VERSION,
+        date: new Date().toISOString(),
+        body: `Gitma v${demoVersion} — Atualização simulada para avaliação da interface.`,
+        async downloadAndInstall(onProgress) {
+          const totalBytes = 7_500_000;
+          const steps = 12;
+          const chunk = Math.ceil(totalBytes / steps);
+          onProgress({ event: 'Started', contentLength: totalBytes });
+          for (let i = 0; i < steps; i += 1) {
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+            onProgress({ event: 'Progress', chunkLength: chunk });
+          }
+          onProgress({ event: 'Finished' });
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+          installed = true;
+        },
+      };
+    },
+    async relaunch() {
+      useUpdatesStore.setState({
+        status: 'up-to-date',
+        currentVersion: demoVersion,
+        availableVersion: null,
+        toastVisible: false,
+        progressPercent: null,
+        downloadedBytes: 0,
+        totalBytes: null,
+      });
+      useAppStore.setState({
+        notice: {
+          category: 'success',
+          message: `Simulação: Gitma reiniciado na versão v${demoVersion}.`,
+        },
+      });
+    },
+    async openReleaseNotes(version) {
+      const target = version
+        ? `https://github.com/maicondallg/gitma/releases/tag/v${version}`
+        : 'https://github.com/maicondallg/gitma/releases/latest';
+      window.open(target, '_blank', 'noopener,noreferrer');
+    },
+  });
+}

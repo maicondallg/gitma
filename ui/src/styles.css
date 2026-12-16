@@ -2143,6 +2143,14 @@ select.modal-input option {
   border: 0;
 }
 
+.monaco-diff-editor .monaco-editor .line-numbers {
+  box-sizing: border-box;
+  padding-right: 4px;
+}
+.monaco-diff-editor .monaco-editor :is(.insert-sign, .delete-sign) {
+  justify-content: center;
+}
+
 .monaco-editor .scrollbar .slider {
   background: var(--scrollbar-thumb) !important;
   background-clip: padding-box !important;
@@ -3641,17 +3649,17 @@ select.modal-input option {
   font-size: var(--font-ui);
   padding: var(--space-md);
 }
-#notifications header, #notifications p {
+#notifications > header, #notifications > p {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-sm);
   margin: 0;
 }
-#notifications p { margin-top: var(--space-md); align-items: flex-start; overflow-wrap: anywhere; }
-#notifications p span { flex: 1; }
-#notifications time { color: var(--muted); font-size: var(--font-meta); }
-#notifications button { color: var(--accent); }
+#notifications > p { margin-top: var(--space-md); align-items: flex-start; overflow-wrap: anywhere; }
+#notifications > p span { flex: 1; }
+#notifications > p time { color: var(--muted); font-size: var(--font-meta); }
+#notifications > header button { color: var(--accent); }
 
 .keyboard-tooltip {
   position: fixed;
@@ -3669,4 +3677,198 @@ select.modal-input option {
   border: 1px solid var(--strong);
   border-radius: var(--radius-md);
   pointer-events: none;
+}
+
+/* App Updates (Bell badge, Popover card, Floating toast & About section) */
+.notification-bell-btn {
+  position: relative;
+}
+.notification-update-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+.notification-update-card {
+  margin-top: var(--space-md);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notification-update-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-ui);
+}
+.notification-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.notification-update-link {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  font-size: var(--font-meta);
+  color: var(--muted);
+  cursor: pointer;
+}
+.notification-update-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.update-icon-accent {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.update-toast {
+  position: fixed;
+  bottom: 32px;
+  right: 16px;
+  z-index: 1000;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-menu);
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  animation: toastSlideIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.update-toast-error {
+  border-color: color-mix(in srgb, var(--red) 55%, var(--border));
+}
+.update-toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.update-toast-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.update-toast-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+.update-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.update-toast-summary {
+  margin: 0;
+  font-weight: 500;
+  color: var(--text);
+}
+.update-toast-meta {
+  margin: 0;
+  font-size: var(--font-meta);
+  color: var(--muted);
+}
+.update-toast-error-msg {
+  margin: 0;
+  font-size: var(--font-meta);
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.update-toast-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.update-toast-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.update-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  position: relative;
+}
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.12s linear;
+}
+.update-progress-fill.is-indeterminate {
+  width: 35%;
+  animation: updateIndeterminate 1.2s ease-in-out infinite;
+}
+.update-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--font-meta);
+  color: var(--muted);
+}
+@keyframes updateIndeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.about-updates-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  padding: 14px 16px;
+  margin-top: 12px;
+}
+.about-updates-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.about-updates-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.about-updates-available-ver {
+  color: var(--accent);
+}
+.about-updates-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.about-updates-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

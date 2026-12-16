@@ -5,6 +5,9 @@ import {
   setLanguage,
   t,
 } from './index';
+import enUS from './locales/en-US.json';
+import es from './locales/es.json';
+import ptBR from './locales/pt-BR.json';
 
 describe('i18n Engine', () => {
   beforeEach(() => {
@@ -67,5 +70,15 @@ describe('i18n Engine', () => {
     // Fallback and custom interpolations
     const fallbackWithParam = t('custom.missing {param}', { param: 'test' });
     expect(fallbackWithParam).toBe('custom.missing test');
+  });
+
+  it('maintains full updates.* translation key parity across pt-BR, en-US, and es', () => {
+    const ptKeys = Object.keys(ptBR.updates).sort();
+    const enKeys = Object.keys(enUS.updates).sort();
+    const esKeys = Object.keys(es.updates).sort();
+
+    expect(ptKeys.length).toBeGreaterThan(15);
+    expect(enKeys).toEqual(ptKeys);
+    expect(esKeys).toEqual(ptKeys);
   });
 });

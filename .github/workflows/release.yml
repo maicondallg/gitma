@@ -78,6 +78,9 @@ jobs:
         run: npm ci
 
       - name: Build installers
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles ${{ matrix.bundles }}
 
       - name: Upload installers
@@ -87,15 +90,26 @@ jobs:
           if-no-files-found: error
           path: |
             target/release/bundle/**/*.deb
+            target/release/bundle/**/*.deb.sig
             target/release/bundle/**/*.AppImage
+            target/release/bundle/**/*.AppImage.sig
             target/release/bundle/**/*.exe
+            target/release/bundle/**/*.exe.sig
             target/release/bundle/**/*.msi
+            target/release/bundle/**/*.msi.sig
 
   publish:
     name: Publish GitHub release
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - name: Download installers
         uses: actions/download-artifact@v8
         with:
@@ -104,7 +118,22 @@ jobs:
 
       - name: Generate SHA-256 checksums
         working-directory: release-assets
-        run: find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+        run: |
+          find . -type f ! -name '*.sig' ! -name 'latest.json' ! -name 'SHA256SUMS.txt' -print0 | sort -z | xargs -0 sha256sum > /tmp/SHA256SUMS.txt
+          mv /tmp/SHA256SUMS.txt ./SHA256SUMS.txt
+
+      - name: Generate updater manifest (latest.json)
+        if: ${{ !contains(github.ref_name, '-') }}
+        shell: bash
+        run: |
+          if find release-assets -type f -name '*.sig' | grep -q .; then
+            node scripts/generate-latest-json.mjs \
+              --version "${GITHUB_REF_NAME#v}" \
+              --tag "${GITHUB_REF_NAME}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --assets-dir release-assets \
+              --output release-assets/latest.json
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

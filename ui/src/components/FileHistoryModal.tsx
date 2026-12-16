@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, Clock, Columns2, Copy, ExternalLink, FoldVertical, History, Rows3, Search, User, X } from 'lucide-react';
 import { getBridge } from '../lib/bridge';
 import { languageForPath, monaco } from '../lib/monaco';
-import '../lib/editorTheme';
+import { diffGutterOptions } from '../lib/editorTheme';
 import { useFoldLabels } from '../lib/useFoldLabels';
 import { applyTheme, getActiveThemeId, getThemeById } from '../lib/theme';
 import { useAppStore } from '../store/app';
@@ -105,6 +105,7 @@ function HistoryDiff({ preview, path, split, onlyChanges }: { preview: Preview; 
       old?.modified.dispose();
     }
     const { original, modified } = models.current;
+    target.updateOptions(diffGutterOptions(models.current));
     const viewModel = shouldCompact
       ? target.createViewModel({ original, modified }) as DiffViewModelWithUnchangedRegions
       : null;

@@ -232,3 +232,17 @@ test('dragging the splitter persists the user layout', async ({ page }) => {
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('Gitma:panel-layout-v2') || '[100]')[0])).toBeLessThan(35);
 });
+
+test('dragging either splitter past the file panel limit keeps files accessible', async ({ page }) => {
+  await page.goto('/?fixture=history');
+  const files = page.locator('.workspace [data-panel-id]').nth(1);
+  for (const [index, target] of [[1, 80], [0, 1350]]) {
+    const rect = (await page.locator('.resize-handle').nth(index).boundingBox())!;
+    await page.mouse.move(rect.x + 0.5, rect.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(target, rect.y + 90, { steps: 5 });
+    await page.mouse.up();
+    expect(await files.evaluate(panel => panel.clientWidth)).toBeGreaterThanOrEqual(238);
+    await expect(files.locator('.lists-file-select').first()).toBeVisible();
+  }
+});

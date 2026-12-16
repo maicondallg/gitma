@@ -2,6 +2,12 @@ import { monaco } from './monaco';
 import { editorBackground, registerEditorThemeApplier } from './theme';
 import type { ThemeDefinition } from './types';
 
+export function diffGutterOptions({ original, modified }: monaco.editor.IDiffEditorModel) {
+  // In unified mode Monaco places both number columns directly beside each other.
+  const digits = String(Math.max(original.getLineCount(), modified.getLineCount())).length;
+  return { lineNumbersMinChars: Math.max(3, digits + 1), lineDecorationsWidth: 20 };
+}
+
 export function applyMonacoTheme(theme: ThemeDefinition) {
   if (!theme?.colors) return;
   const colors = theme.colors;

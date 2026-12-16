@@ -252,10 +252,40 @@ async fn set_repo_account(
     run(move || state.set_repo_account(&session_id, &account_id)).await
 }
 
+fn release_notes_url(version: Option<&str>) -> String {
+    if let Some(raw) = version {
+        let trimmed = raw.trim();
+        let clean = trimmed
+            .strip_prefix('v')
+            .or_else(|| trimmed.strip_prefix('V'))
+            .unwrap_or(trimmed);
+        if !clean.is_empty()
+            && clean
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return format!("https://github.com/maicondallg/gitma/releases/tag/v{clean}");
+        }
+    }
+    "https://github.com/maicondallg/gitma/releases/latest".to_string()
+}
+
+#[tauri::command]
+async fn open_release_notes(version: Option<String>) -> RpcResult<()> {
+    let url = release_notes_url(version.as_deref());
+    run(move || {
+        gitma_core::git::operations::open_browser(&url)?;
+        Ok(())
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Backend::default()))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .on_window_event(|_, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                 gitma_core::git::runner::cancel_all();
@@ -281,8 +311,40 @@ fn main() {
             get_repo_files,
             get_auth_state,
             set_repo_account,
-            startup_options
+            startup_options,
+            open_release_notes
         ])
         .run(tauri::generate_context!())
         .expect("Não foi possível iniciar o Gitma");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::release_notes_url;
+
+    #[test]
+    fn builds_valid_release_tag_urls() {
+        assert_eq!(
+            release_notes_url(Some("0.1.18")),
+            "https://github.com/maicondallg/gitma/releases/tag/v0.1.18"
+        );
+        assert_eq!(
+            release_notes_url(Some("v0.1.18")),
+            "https://github.com/maicondallg/gitma/releases/tag/v0.1.18"
+        );
+        assert_eq!(
+            release_notes_url(Some("  V0.2.0  ")),
+            "https://github.com/maicondallg/gitma/releases/tag/v0.2.0"
+        );
+    }
+
+    #[test]
+    fn falls_back_to_latest_on_empty_or_invalid_version() {
+        let latest = "https://github.com/maicondallg/gitma/releases/latest";
+        assert_eq!(release_notes_url(None), latest);
+        assert_eq!(release_notes_url(Some("")), latest);
+        assert_eq!(release_notes_url(Some("   ")), latest);
+        assert_eq!(release_notes_url(Some("0.1.18&calc.exe")), latest);
+        assert_eq!(release_notes_url(Some("../evil")), latest);
+    }
 }

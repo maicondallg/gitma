@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useAppStore } from '../store/app';
+import { useUpdatesStore } from '../store/updates';
+import { formatBytes } from './UpdateToast';
 import { TERMINAL_PRESETS } from './TerminalButton';
 import logoSvg from '../../logo.svg';
 import { APP_VERSION } from '../version';
@@ -94,6 +96,46 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const setMergeStrategy = useAppStore((s) => s.setMergeStrategy);
   const [customTerminalInput, setCustomTerminalInput] = useState('');
   const [customEditorInput, setCustomEditorInput] = useState('');
+  const [, setRelativeTick] = useState(0);
+
+  const updateStatus = useUpdatesStore((s) => s.status);
+  const installedVersion = useUpdatesStore((s) => s.currentVersion);
+  const availableVersion = useUpdatesStore((s) => s.availableVersion);
+  const lastCheckedAt = useUpdatesStore((s) => s.lastCheckedAt);
+  const autoCheck = useUpdatesStore((s) => s.autoCheck);
+  const downloadedBytes = useUpdatesStore((s) => s.downloadedBytes);
+  const totalBytes = useUpdatesStore((s) => s.totalBytes);
+  const progressPercent = useUpdatesStore((s) => s.progressPercent);
+  const updateError = useUpdatesStore((s) => s.error);
+  const checkForUpdates = useUpdatesStore((s) => s.checkForUpdates);
+  const installUpdate = useUpdatesStore((s) => s.installUpdate);
+  const relaunchApp = useUpdatesStore((s) => s.relaunchApp);
+  const openReleaseNotes = useUpdatesStore((s) => s.openReleaseNotes);
+  const setAutoCheck = useUpdatesStore((s) => s.setAutoCheck);
+
+  useEffect(() => {
+    if (!isOpen || activeSection !== 'about') return;
+    const id = window.setInterval(() => setRelativeTick((n) => n + 1), 30000);
+    return () => window.clearInterval(id);
+  }, [isOpen, activeSection]);
+
+  const formatLastChecked = (timestamp: number | null): string => {
+    if (!timestamp) return t('updates.neverChecked');
+    const diffSeconds = Math.round((timestamp - Date.now()) / 1000);
+    const absSeconds = Math.abs(diffSeconds);
+    try {
+      const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+      if (absSeconds < 60) return rtf.format(0, 'second');
+      const diffMinutes = Math.round(diffSeconds / 60);
+      if (Math.abs(diffMinutes) < 60) return rtf.format(diffMinutes, 'minute');
+      const diffHours = Math.round(diffMinutes / 60);
+      if (Math.abs(diffHours) < 24) return rtf.format(diffHours, 'hour');
+      const diffDays = Math.round(diffHours / 24);
+      return rtf.format(diffDays, 'day');
+    } catch {
+      return new Date(timestamp).toLocaleString(language);
+    }
+  };
 
   const refreshThemes = () => {
     setThemes(getAllThemes());
@@ -811,6 +853,116 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <div className="about-meta-item">
                     <span>{t('settings.author')}:</span>
                     <strong>Maicon Dall'Agnol</strong>
+                  </div>
+                </div>
+
+                <div className="about-updates-card">
+                  <h4 className="about-updates-title">{t('updates.sectionTitle')}</h4>
+
+                  <div className="about-updates-rows">
+                    <div className="about-meta-item">
+                      <span>{t('updates.installedVersion')}</span>
+                      <strong>v{installedVersion}</strong>
+                    </div>
+                    <div className="about-meta-item">
+                      <span>{t('updates.availableVersion')}</span>
+                      <strong className={availableVersion ? 'about-updates-available-ver' : ''}>
+                        {availableVersion
+                          ? `v${availableVersion}`
+                          : updateStatus === 'checking'
+                          ? t('updates.checking')
+                          : t('updates.upToDate')}
+                      </strong>
+                    </div>
+                    <div className="about-meta-item">
+                      <span>{t('updates.lastChecked')}</span>
+                      <span>{formatLastChecked(lastCheckedAt)}</span>
+                    </div>
+                  </div>
+
+                  {(updateStatus === 'downloading' || updateStatus === 'installing') && (
+                    <div className="update-toast-progress">
+                      <div
+                        className="update-progress-track"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={progressPercent ?? undefined}
+                      >
+                        <div
+                          className={`update-progress-fill ${progressPercent === null ? 'is-indeterminate' : ''}`}
+                          style={progressPercent !== null ? { width: `${progressPercent}%` } : undefined}
+                        />
+                      </div>
+                      <div className="update-progress-meta">
+                        <span>
+                          {updateStatus === 'installing'
+                            ? t('updates.installingTitle', { version: availableVersion ?? '' })
+                            : totalBytes && totalBytes > 0
+                            ? t('updates.progressBytes', {
+                                downloaded: formatBytes(downloadedBytes, language),
+                                total: formatBytes(totalBytes, language),
+                              })
+                            : t('updates.downloadingIndeterminate')}
+                        </span>
+                        {progressPercent !== null && <strong>{progressPercent}%</strong>}
+                      </div>
+                    </div>
+                  )}
+
+                  {updateError && <div className="form-error">{updateError}</div>}
+
+                  <label className="about-updates-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={autoCheck}
+                      onChange={(e) => setAutoCheck(e.target.checked)}
+                    />
+                    <span>{t('updates.autoCheck')}</span>
+                  </label>
+
+                  <div className="about-updates-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={
+                        updateStatus === 'checking' ||
+                        updateStatus === 'downloading' ||
+                        updateStatus === 'installing'
+                      }
+                      onClick={() => void checkForUpdates({ manual: true })}
+                    >
+                      {updateStatus === 'checking' ? t('updates.checking') : t('updates.checkNow')}
+                    </button>
+
+                    {updateStatus === 'available' && availableVersion && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void openReleaseNotes()}
+                        >
+                          {t('updates.viewReleaseNotes')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => void installUpdate()}
+                        >
+                          {t('updates.updateNow')}
+                        </button>
+                      </>
+                    )}
+
+                    {updateStatus === 'installed' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void relaunchApp()}
+                      >
+                        {t('updates.relaunchNow')}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -38,7 +38,9 @@
             "core:window:allow-minimize",
             "core:window:allow-toggle-maximize",
             "core:window:allow-close",
-            "dialog:allow-open"
+            "dialog:allow-open",
+            "updater:default",
+            "process:allow-restart"
           ]
         }
       ]
@@ -46,6 +48,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "deb"
     ],
@@ -60,6 +63,14 @@
           "git"
         ]
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFODI3RDIxOTM0MDE5NTIKUldSU0dVQ1RJWDJDZmhRMENmMitaQ0h2Rm45dmlqcmV6WHRETFNjR2NMaHZiYTBZSWdiRGwwMkwK",
+      "endpoints": [
+        "https://github.com/maicondallg/gitma/releases/latest/download/latest.json"
+      ]
     }
   }
 }

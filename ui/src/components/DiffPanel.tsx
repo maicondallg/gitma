@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/app';
 import { languageForPath, monaco } from '../lib/monaco';
-import { applyMonacoTheme } from '../lib/editorTheme';
+import { applyMonacoTheme, diffGutterOptions } from '../lib/editorTheme';
 import { useI18n } from '../i18n';
 import { getActiveThemeId, getThemeById } from '../lib/theme';
 import { useFoldLabels } from '../lib/useFoldLabels';
@@ -557,8 +557,6 @@ export const DiffPanel = memo(function DiffPanel() {
       ignoreTrimWhitespace: ignoreTrim,
       renderMarginRevertIcon: false,
       lineNumbers: 'on',
-      lineNumbersMinChars: 3,
-      lineDecorationsWidth: 12,
       lineHeight: 20,
       fontSize: 14,
       fontFamily: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
@@ -921,6 +919,7 @@ export const DiffPanel = memo(function DiffPanel() {
     const { original, modified } = nextModels;
     const attachModels = (model: monaco.editor.IDiffEditorModel | monaco.editor.IDiffEditorViewModel) => {
       const old = models.current;
+      target.updateOptions(diffGutterOptions(nextModels));
       target.setModel(model);
       modelsAttached = true;
       models.current = nextModels;

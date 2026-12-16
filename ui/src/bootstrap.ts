@@ -2,6 +2,7 @@ import { getBridge } from './lib/bridge';
 import { applyTheme, getActiveThemeId, getThemeById } from './lib/theme';
 import { getLanguage, setLanguage } from './i18n';
 import { useAppStore } from './store/app';
+import { useUpdatesStore } from './store/updates';
 
 export function initializeAppearance() {
   try {
@@ -22,8 +23,12 @@ export async function initializeApplication() {
     fixture = options?.fixture ?? null;
   }
   if (fixture) {
-    const { installFixtureAdapter } = await import('./lib/fixtures');
+    const { installFixtureAdapter, installUpdateDemoAdapter } = await import('./lib/fixtures');
     installFixtureAdapter(fixture);
+    if (fixture === 'update-available' || params.get('updateDemo') === '1') {
+      installUpdateDemoAdapter();
+      void useUpdatesStore.getState().checkForUpdates({ manual: false });
+    }
     if (fixture === 'welcome') return;
     await useAppStore.getState().openRepository('/home/demo/projects/Gitma');
     if (fixture === 'history') await useAppStore.getState().selectCommit('a91cf08032a');
