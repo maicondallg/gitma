@@ -37,7 +37,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@tanstack/react-virtual": "^3",
     "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "lucide-react": "^0.468",
@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.58",
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "^2.13.1",
     "@testing-library/jest-dom": "^6",
     "@testing-library/react": "^16",
     "@testing-library/user-event": "^14",
@@ -61,5 +61,6 @@
     "typescript": "^5.9",
     "vite": "^7.3.1",
     "vitest": "^4.1.11"
-  }
+  },
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }
