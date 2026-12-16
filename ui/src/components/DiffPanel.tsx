@@ -262,7 +262,12 @@ export const DiffPanel = memo(function DiffPanel() {
   }, [expandedDiff, setExpandedDiff]);
 
   const [currentHunkIndex, setCurrentHunkIndex] = useState(0);
-  const [currentConflictIndex, setCurrentConflictIndex] = useState(0);
+  const [conflictSelection, setConflictSelection] = useState<{ fileId: string | undefined; index: number }>({
+    fileId: undefined,
+    index: 0,
+  });
+  const currentConflictIndex =
+    conflictSelection.fileId === preview?.fileId ? conflictSelection.index : 0;
   const previewRef = useRef(preview);
   previewRef.current = preview;
 
@@ -279,7 +284,7 @@ export const DiffPanel = memo(function DiffPanel() {
   const jumpToConflict = useCallback((index: number) => {
     const blocks = conflictBlocksRef.current;
     if (!blocks || !blocks[index]) return;
-    setCurrentConflictIndex(index);
+    setConflictSelection({ fileId: previewRef.current?.fileId, index });
     const block = blocks[index];
     const modEditor = editor.current?.getModifiedEditor?.();
     if (modEditor) {
@@ -531,7 +536,6 @@ export const DiffPanel = memo(function DiffPanel() {
 
   useEffect(() => {
     setCurrentHunkIndex(0);
-    setCurrentConflictIndex(0);
   }, [preview?.fileId]);
 
   useEffect(() => {
@@ -587,7 +591,7 @@ export const DiffPanel = memo(function DiffPanel() {
       if (conflicts && conflicts.length > 0) {
         const cIdx = conflicts.findIndex((c) => line >= c.startLine && line <= c.endLine);
         if (cIdx !== -1) {
-          setCurrentConflictIndex(cIdx);
+          setConflictSelection({ fileId: previewRef.current?.fileId, index: cIdx });
         }
       }
       const hunks = previewRef.current?.hunks;

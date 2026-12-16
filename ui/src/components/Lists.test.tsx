@@ -574,7 +574,7 @@ describe('Stash, Cherry-pick e RefPopover no GraphPanel', () => {
     expect(screen.getByText('Pull')).toBeInTheDocument()
     expect(screen.getByText('Push')).toBeInTheDocument()
     expect(screen.getByText('Stash')).toBeInTheDocument()
-    expect(screen.getByText('Stash').closest('button')).toHaveTextContent('Stash(4)')
+    expect(screen.getByText('Stash').closest('button')).toHaveTextContent('Stash4')
     expect(screen.getByText('Push').closest('button')).toHaveTextContent('Push↑2')
     const pull = screen.getByText('Pull').closest('button')!
     expect(pull).toHaveTextContent('Pull↓1')
