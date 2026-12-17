@@ -1532,7 +1532,10 @@ select.modal-input option {
 /* Home / Aba Inicial */
 .home-tab-container {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 32px 32px 24px 32px;
   max-width: 1060px;
   margin: 0 auto;
@@ -1565,20 +1568,27 @@ select.modal-input option {
 }
 .home-grid {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
+}
+@media (max-width: 780px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .home-column {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 .home-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 18px;
+  min-width: 0;
 }
 .home-section-title {
   font-size: 13px;
@@ -1613,6 +1623,7 @@ select.modal-input option {
 }
 .home-primary-btn .btn-text {
   flex: 1;
+  min-width: 0;
 }
 .home-primary-btn .btn-text strong {
   display: block;
@@ -1889,11 +1900,16 @@ select.modal-input option {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .recent-name {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .open-pill {
   font-size: var(--font-meta);
@@ -1903,6 +1919,7 @@ select.modal-input option {
   color: #34d399;
   padding: 1px 6px;
   border-radius: 9999px;
+  flex-shrink: 0;
 }
 .recent-time {
   font-size: var(--font-meta);

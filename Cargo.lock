@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "gitma-core"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "libc",
  "notify",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "gitma-desktop"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "gitma-core",
  "serde",

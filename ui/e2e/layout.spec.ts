@@ -246,3 +246,29 @@ test('dragging either splitter past the file panel limit keeps files accessible'
     await expect(files.locator('.lists-file-select').first()).toBeVisible();
   }
 });
+
+test('home tab has no horizontal overflow with long recent paths', async ({ page }) => {
+  const longRecents = Array.from({ length: 8 }, (_, index) => ({
+    path: `/home/maicon/Documentos/Doutorado/marca-packages/very-long-repository-path-name-for-overflow-check-project-${index}`,
+    name: `very-long-repository-name-for-overflow-check-${index}`,
+    lastOpened: Date.now() - index * 60_000,
+  }));
+  await page.addInitScript((recents) => {
+    localStorage.setItem('Gitma:recent-repos', JSON.stringify(recents));
+  }, longRecents);
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 900, height: 700 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/?fixture=welcome');
+    const home = page.locator('.home-tab-container');
+    await expect(home).toBeVisible();
+    await expect(page.locator('.recent-item').first()).toBeVisible();
+    const homeOverflow = await home.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(homeOverflow).toBeLessThanOrEqual(0);
+    const recentsOverflow = await page.locator('.recents-card').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(recentsOverflow).toBeLessThanOrEqual(0);
+  }
+});
